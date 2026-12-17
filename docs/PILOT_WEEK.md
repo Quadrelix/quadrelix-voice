@@ -5,6 +5,10 @@ Do dukaanen (Pankhudi Saree Center, Manish Kirana Store), ek hafte ka trial. Maq
 2. Voice Lock ka data jama karna (owner ki awaaz ke score), phir threshold chunna.
 Kaise kaam hota hai: `docs/VOICE_CALIBRATION.md`. Abhi ki sthiti: `docs/PILOT_STATUS.md`.
 
+> **Repo public hai.** Neeche `<VM-IP>`, `<key.pem>`, `<shop_id>` jaise placeholder hain: asli value apne paas
+> (password manager / private note) se bharo, yahan kabhi mat likho. Shop ka id = `shop_` + uska code, aur code hi login hai.
+> Asli id admin list (`GET /api/admin/shops`) me milte hain.
+
 ## Din 0 — dene ka din
 - [ ] Pankhudi aur Manish ke code alag-alag, owner ko private WhatsApp par (kisi group me nahi).
 - [ ] Owner ke phone par APK install (Android hi chalta hai). **Install ke baad app ek baar kholo, 1 minute ruko, poori band karo
@@ -19,14 +23,14 @@ Kaise kaam hota hai: `docs/VOICE_CALIBRATION.md`. Abhi ki sthiti: `docs/PILOT_ST
 ## Din 1 — kya score aa rahe hain?
 Owner ke 1–2 bill banane ke baad VM par (laptop ke PowerShell se login):
 ```powershell
-ssh -i "D:\Downloads\bizmate-voice_key.pem" azureuser@85.211.253.243
+ssh -i "<key.pem>" azureuser@<VM-IP>
 ```
 VM ke andar:
 ```bash
 cd ~/quadrelix-voice/voice-service/deploy
 docker compose exec voice tail -n 5 /data/verify_log.jsonl
 ```
-Aakhri rows dikhni chahiye, `speaker_id` me dukaan ka id (jaise `shop_psvybc_owner`). Rows nahi aayi to: awaaz register nahi hui,
+Aakhri rows dikhni chahiye, `speaker_id` me dukaan ka id (jaise `<shop_id>_owner`). Rows nahi aayi to: awaaz register nahi hui,
 ya Render aur VM ka token alag hai, ya Voice Lock `off` hai (Render env: `VOICE_LOCK_MODE=shadow`).
 
 ## Din 2–6 — roz ke 3 kaam (5 minute)
@@ -37,7 +41,7 @@ ya Render aur VM ka token alag hai, ya Voice Lock `off` hai (Render env: `VOICE_
 ## Din 7 — aakhri din (is order me)
 1. **Voice ka log nikalo** (VM band karne se pehle):
    ```powershell
-   scp -i "D:\Downloads\bizmate-voice_key.pem" azureuser@85.211.253.243:~/quadrelix-voice/voice-service/deploy/verify_log.jsonl .
+   scp -i "<key.pem>" azureuser@<VM-IP>:~/quadrelix-voice/voice-service/deploy/verify_log.jsonl .
    ```
    (Agar `verify_log.jsonl` us folder me na mile to VM par `docker compose exec voice cat /data/verify_log.jsonl > ~/verify_log.jsonl` chalao aur `~/verify_log.jsonl` copy karo.)
 2. **Team ka 1 ghanta calibration** (1 owner + 4–5 dost "koi aur" ban kar): `docs/VOICE_CALIBRATION.md` ka step A, `TEST Team` shop par.
@@ -53,14 +57,14 @@ ya Render aur VM ka token alag hai, ya Voice Lock `off` hai (Render env: `VOICE_
    ```sql
    SELECT created_at, customer_phone, total_amount, payment_status, items
    FROM transactions
-   WHERE shop_id = 'shop_psvybc'      -- Manish ke liye 'shop_sbxlrz'
+   WHERE shop_id = '<shop_id>'        -- har dukaan ke liye uska apna id
    ORDER BY created_at;
    ```
    Result ko CSV me export kar sakte ho.
 6. **Dukaanen band karo** (code turant kaam karna band, data bacha rehta hai). Owners dukaan ka naam badal sakte hain, isliye **id se** band karo:
    ```powershell
    cd D:\Desktop\mvp-project-sarvam\backend\scripts
-   powershell -ExecutionPolicy Bypass -File .\deactivate-shops.ps1 -ShopIds shop_psvybc,shop_sbxlrz
+   powershell -ExecutionPolicy Bypass -File .\deactivate-shops.ps1 -ShopIds <shop_id_1>,<shop_id_2>
    ```
    ADMIN_TOKEN poochhega, list dikhayega, `YES` likhne par hi band karega. Galat id likhi to batayega ("No shop with id ...").
    Wapas chalu karna ho: `PATCH /api/admin/shops/<shop_id>` body `{"active": true}`.
