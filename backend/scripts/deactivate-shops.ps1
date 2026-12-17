@@ -13,8 +13,10 @@
 
 # Which shops: by default the OLD demo/test shops, matched by exact NAME. Owners can rename their
 # shop in the app, so for anything else pick by id or code, which never change by renaming:
-#   .\deactivate-shops.ps1 -ShopIds shop_psvybc,shop_sbxlrz     (ids are shown in the admin list)
-#   .\deactivate-shops.ps1 -Codes PSVYBC,SBXLRZ                  (the shop codes)
+#   .\deactivate-shops.ps1 -ShopIds shop_abc123,shop_xyz789     (ids are shown in the admin list)
+#   .\deactivate-shops.ps1 -Codes ABC123,XYZ789                  (the shop codes)
+# (Examples only. Never write a real shop's id or code in this repo: the id contains the code,
+#  and the code is the shop's login.)
 #   .\deactivate-shops.ps1 -Names "Some Shop"                    (exact name, case-insensitive)
 # Give -ShopIds / -Codes / -Names and ONLY those are used; the default name list is ignored.
 

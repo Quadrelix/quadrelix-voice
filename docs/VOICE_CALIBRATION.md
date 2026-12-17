@@ -35,7 +35,7 @@ clips shop ke asli shor me, aur team/ghar wale `other`, aur `tv`. Isse dukaan ki
 VM par log: `docker compose exec voice cat /data/verify_log.jsonl > verify_log.jsonl`
 (`~/quadrelix-voice/voice-service/deploy` me). Laptop par laane ke liye:
 ```
-scp -i D:\Downloads\bizmate-voice_key.pem azureuser@85.211.253.243:~/quadrelix-voice/voice-service/deploy/verify_log.jsonl .
+scp -i <key.pem> azureuser@<VM-IP>:~/quadrelix-voice/voice-service/deploy/verify_log.jsonl .
 ```
 Phir:
 ```
