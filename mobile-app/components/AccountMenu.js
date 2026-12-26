@@ -192,7 +192,7 @@ export default function AccountMenu({ shop, voice }) {
           </TouchableOpacity>
 
           {!!APP_VERSION && (
-            <Text style={s.version}>BizMate AI · {t('menu.version', { v: APP_VERSION })}</Text>
+            <Text style={s.version}>Vyas Voice · {t('menu.version', { v: APP_VERSION })}</Text>
           )}
         </Animated.View>
       </Modal>

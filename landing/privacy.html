@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy — Vyas Voice</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<style>
+:root{--bg:#f5f7ff;--ink:#0b1533;--muted:#51608a;--line:#d5ddf5}
+@media (prefers-color-scheme: dark){:root{--bg:#050b1f;--ink:#f4f7ff;--muted:#a9b6dc;--line:#22336b}}
+body{font-family:system-ui,'Noto Sans Devanagari',sans-serif;background:var(--bg);color:var(--ink);line-height:1.6;margin:0}
+main{max-width:720px;margin:0 auto;padding:32px 20px 64px}
+a{color:#2563eb}
+h1{font-size:30px}h2{font-size:19px;margin-top:28px}
+p,li{color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+<p><a href="index.html">← Vyas Voice</a></p>
+<h1>Privacy</h1>
+<p>Last updated: 18 Nov 2026. This is a plain-language description of what Vyas Voice does with data. It is an early-stage product built by the Quadrelix team.</p>
+
+<h2>What we collect</h2>
+<ul>
+<li><b>Shop details:</b> shop name, owner mobile number, UPI id and the bill note you type in the app.</li>
+<li><b>Sales records:</b> items, prices, totals, payment status, and customer mobile numbers you enter for a bill.</li>
+<li><b>Voice:</b> when you tap the mic, your recording is sent to our server and to a speech-to-text provider (Sarvam) to turn speech into text. For the optional Voice Lock feature a short recording is also converted into a numeric voice fingerprint and a match score.</li>
+</ul>
+
+<h2>What we do not do</h2>
+<ul>
+<li>We do not store your audio recordings. Only the voice fingerprint and scores are kept.</li>
+<li>We do not sell your data or show ads.</li>
+<li>One shop cannot see another shop's records.</li>
+</ul>
+
+<h2>Where it is stored</h2>
+<p>Sales and shop data are in a managed Postgres database. The voice fingerprint is on our voice-verification server. Both are hosted with cloud providers.</p>
+
+<h2>Your shop code</h2>
+<p>The shop code works like a password. Anyone who has it can open your shop in the app. Keep it private; ask us to change it if it leaks.</p>
+
+<h2>Deleting your data</h2>
+<p>Ask us and we will switch your shop off and delete your records and voice fingerprint. Contact: <a href="mailto:nirmalmewada440@gmail.com">nirmalmewada440@gmail.com</a>.</p>
+
+<h2>Changes</h2>
+<p>If this changes, we will update this page and its date.</p>
+</main>
+</body>
+</html>
