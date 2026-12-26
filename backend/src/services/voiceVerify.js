@@ -78,7 +78,7 @@ function headers(extra = {}) {
  *   service error + fail closed-> block
  *   too_short                  -> block (D2: a sub-1.5 s clip is unreliable,
  *                                 and "das rupay" is the only thing lost)
- *   not enrolled               -> shadow: allow+log; enforce: block
+ *   not enrolled               -> shadow: allow+log; enforce: allow (no lock set up yet)
  *   verified                   -> allow
  *   rejected                   -> shadow: allow+log; enforce: block
  *
@@ -122,6 +122,14 @@ function decide({ mode: rawMode, result, error, failMode: rawFailMode } = {}) {
       reason: result?.reason === "too_short" ? "shadow_too_short" : "shadow_reject",
       lockState: "shadow",
     };
+  }
+
+  // A shop that never registered a voice has no lock to enforce: anyone can
+  // bill, exactly as if Voice Lock were off. Enforcement starts the moment the
+  // owner finishes enrolling. (Checked before too_short, which is meaningless
+  // without a profile to compare against.)
+  if (result?.reason === "not_enrolled") {
+    return { allow: true, verified: false, reason: "not_enrolled", lockState: "off" };
   }
 
   if (result?.reason === "too_short") {
