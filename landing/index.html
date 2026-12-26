@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vyas Voice — बोलिए, बिल बन गया</title>
+<meta name="description" content="Vyas Voice: kirana aur kapda dukaan ke liye voice billing app. Hindi mein bolo, bill banao, WhatsApp par UPI QR ke saath bhejo.">
+<meta name="theme-color" content="#f6f4ee">
+<link rel="icon" type="image/png" href="favicon.png">
+<meta property="og:title" content="Vyas Voice — बोलिए, बिल बन गया">
+<meta property="og:description" content="Dukaan ke liye voice billing. Bolo, bill banao, WhatsApp par bhejo.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://vyasvoice.netlify.app/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;700;800&family=Noto+Sans+Devanagari:wght@500;700;800&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--paper:#f6f4ee;--ink:#0a1727;--blue:#14305f;--violet:#f5a31a;--orange:#f5a31a;--line:#ddd8c8;--mut:#5a6578;--wa:#25d366}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth;overflow-x:hidden}
+body{font-family:'Sora','Noto Sans Devanagari',system-ui,sans-serif;background:var(--paper);color:var(--ink);line-height:1.6;-webkit-font-smoothing:antialiased;overflow-x:clip;max-width:100%}
+a{color:inherit;text-decoration:none}
+:focus-visible{outline:3px solid var(--blue);outline-offset:3px;border-radius:8px}
+body:not(.en) [data-en],body.en [data-hi]{display:none}
+.wrap{max-width:1180px;margin:0 auto;padding:0 22px}
+/* khata-grid background */
+.top-bg{background-image:linear-gradient(rgba(10,23,39,.06) 1px,transparent 1px),linear-gradient(90deg,rgba(10,23,39,.06) 1px,transparent 1px);background-size:36px 36px;background-position:-1px -1px}
+/* nav */
+nav.top{position:sticky;top:0;z-index:30;background:var(--paper);border-bottom:2px solid var(--ink)}
+nav.top .in{display:flex;align-items:center;justify-content:space-between;height:64px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:18px}
+.brand img{width:34px;height:34px;border-radius:10px}
+.navr{display:flex;gap:8px;align-items:center}
+.lnk{font-weight:700;font-size:14.5px;padding:8px 12px;border-radius:10px;color:var(--mut)}
+.lnk:hover{color:var(--ink)}
+.pill{border:2px solid var(--ink);background:#fff;color:var(--ink);padding:7px 14px;border-radius:999px;font:700 13.5px 'Sora',sans-serif;cursor:pointer}
+.pill:hover{background:var(--ink);color:#fff}
+.btn{display:inline-flex;align-items:center;gap:10px;background:var(--orange);color:var(--ink);padding:16px 28px;border-radius:16px;font-weight:800;font-size:16.5px;border:2px solid var(--ink);box-shadow:5px 5px 0 var(--ink);transition:transform .15s,box-shadow .15s}
+.btn:hover{transform:translate(3px,3px);box-shadow:2px 2px 0 var(--ink)}
+.btn svg{width:21px;height:21px;fill:var(--ink)}
+.btn.sm{padding:8px 16px;font-size:14px;border-radius:12px;box-shadow:3px 3px 0 var(--ink)}
+.btn.sm svg{width:17px;height:17px}
+/* hero */
+.hero{display:grid;grid-template-columns:1.1fr .9fr;gap:30px;align-items:center;padding:64px 0 80px}
+.tag{display:inline-flex;gap:9px;align-items:center;font-weight:700;font-size:14px;background:#fff;border:2px solid var(--ink);padding:6px 14px;border-radius:999px;margin-bottom:24px}
+.tag i{width:9px;height:9px;border-radius:50%;background:var(--wa);animation:pulse 1.6s infinite}
+@keyframes pulse{50%{transform:scale(1.7);opacity:.5}}
+h1{font-size:clamp(38px,8vw,100px);line-height:1.04;font-weight:800;letter-spacing:-.04em;margin-bottom:24px}
+.mk{background:linear-gradient(transparent 58%,var(--orange) 58% 92%,transparent 92%);padding:0 .08em}
+.sub{font-size:clamp(17px,2vw,20px);color:var(--mut);max-width:520px;margin-bottom:34px}
+.ctas{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+.free{font-size:14px;font-weight:700;color:var(--mut)}
+.facts{display:flex;gap:10px;flex-wrap:wrap;margin-top:34px}
+.facts span{font-size:14px;font-weight:700;background:#fff;border:2px solid var(--line);padding:6px 13px;border-radius:12px}
+.hero>*,.bento>*,.ba>*,.steps>*{min-width:0}
+/* receipt demo */
+.stage{position:relative;display:flex;flex-direction:column;align-items:center;gap:18px}
+.blk{position:absolute;width:300px;height:430px;background:var(--blue);border-radius:30px;transform:translate(26px,26px) rotate(3deg);top:70px;z-index:0}
+.say{position:relative;z-index:2;display:flex;align-items:center;gap:12px;background:var(--ink);color:#fff;border-radius:20px;padding:12px 18px;width:min(340px,100%);min-height:62px;font-weight:700;font-size:14px}
+.wv{display:flex;align-items:center;gap:3px;height:26px;flex:none}
+.wv i{width:4px;height:6px;border-radius:3px;background:#7fa0ff;transition:height .2s}
+.rec .wv i{animation:wv .8s ease-in-out infinite}
+.wv i:nth-child(2n){animation-delay:-.3s}.wv i:nth-child(3n){animation-delay:-.6s}
+@keyframes wv{50%{height:24px}}
+.rc{position:relative;z-index:1;width:290px;max-width:100%;font-family:'Space Mono','Noto Sans Devanagari',monospace;font-size:13px;color:#10163a;transform:rotate(-2deg);filter:drop-shadow(0 18px 18px rgba(10,18,51,.28))}
+.paper{background:#fff;padding:20px 18px 14px;min-height:380px;position:relative}
+.paper:after{content:"";position:absolute;left:0;right:0;bottom:-15px;height:16px;background:linear-gradient(-45deg,transparent 8px,#fff 0),linear-gradient(45deg,transparent 8px,#fff 0);background-size:16px 16px}
+.rh{display:flex;align-items:center;gap:9px;border-bottom:2px dashed #b9c1e0;padding-bottom:11px;margin-bottom:10px}
+.rh img{width:28px;height:28px;border-radius:8px}.rh b{font-family:'Sora',sans-serif;font-size:15px}
+.rh small{display:block;font-size:10.5px;color:#6b76a3;font-weight:400}
+.items{min-height:112px}
+.it{display:flex;justify-content:space-between;padding:5px 0;font-weight:700;animation:pr .4s both}
+@keyframes pr{from{opacity:0;transform:translateY(-12px)}}
+.tot{display:flex;justify-content:space-between;align-items:baseline;border-top:2px dashed #b9c1e0;margin-top:6px;padding-top:10px;font-weight:700;opacity:.2;transition:opacity .3s}
+.tot.on{opacity:1}.tot b{font-family:'Sora',sans-serif;font-size:26px}
+.qr{display:flex;align-items:center;gap:12px;margin-top:14px;font-size:11.5px;font-weight:700;line-height:1.4}
+.qr i{width:54px;height:54px;flex:none;background:repeating-conic-gradient(#10163a 0 25%,#fff 0 50%) 0 0/9px 9px;border:3px solid #10163a}
+.stamp{position:absolute;right:10px;top:150px;border:3px solid var(--orange);color:var(--orange);font:800 15px 'Sora','Noto Sans Devanagari',sans-serif;text-align:center;padding:6px 12px;border-radius:10px;line-height:1.25;transform:rotate(-14deg) scale(2);opacity:0;transition:transform .25s cubic-bezier(.3,1.6,.5,1),opacity .15s;background:rgba(255,255,255,.9)}
+.stamp.on{transform:rotate(-14deg) scale(1);opacity:1}
+.ctrl{position:relative;z-index:2;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:12px;margin-top:10px}
+.mic{width:64px;height:64px;border-radius:50%;border:2px solid var(--ink);background:var(--orange);display:grid;place-items:center;cursor:pointer;box-shadow:4px 4px 0 var(--ink);position:relative}
+.mic svg{width:26px;height:26px;fill:var(--ink)}
+.rec .mic:after{content:"";position:absolute;inset:-2px;border-radius:50%;border:2px solid var(--orange);animation:rg 1.4s infinite}
+@keyframes rg{from{transform:scale(1);opacity:.8}to{transform:scale(1.8);opacity:0}}
+.tabs{display:flex;gap:8px}
+.tabs button{font:700 13.5px 'Sora','Noto Sans Devanagari',sans-serif;background:#fff;border:2px solid var(--ink);padding:8px 14px;border-radius:999px;cursor:pointer}
+.tabs button.on{background:var(--ink);color:#fff}
+/* screenshots */
+.shots{display:grid;grid-template-columns:repeat(3,1fr);gap:28px;align-items:start}
+.shot{width:100%;max-width:300px;justify-self:center;background:var(--ink);border:2px solid var(--ink);border-radius:38px;padding:10px;box-shadow:6px 6px 0 var(--blue)}
+.scr{position:relative;aspect-ratio:9/19.5;background:#e3e7f1;border-radius:28px;overflow:hidden}
+.scr img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:top;display:block;font-size:13px;color:var(--mut)}
+/* ticker */
+.tick{background:var(--ink);color:#fff;overflow:hidden;padding:18px 0;border-block:2px solid var(--ink)}
+.row{display:flex;gap:44px;width:max-content;animation:mq 30s linear infinite;font-size:24px;font-weight:800}
+.row span:after{content:"✦";color:var(--orange);margin-left:44px}
+@keyframes mq{to{transform:translateX(-50%)}}
+section{padding:84px 0}
+.h2{font-size:clamp(34px,5.4vw,64px);line-height:1.08;letter-spacing:-.035em;font-weight:800;margin-bottom:14px}
+.lead{color:var(--mut);font-size:18px;max-width:560px}
+.head{margin-bottom:42px}
+/* before / after */
+.ba{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.pane{border-radius:28px;padding:32px;border:2px solid var(--ink);background:#fff}
+.pane.new{background:var(--blue);color:#fff;box-shadow:8px 8px 0 var(--ink)}
+.pane h3{font-size:26px;margin-bottom:6px}.pane p{opacity:.75;margin-bottom:16px}
+.pane li{list-style:none;padding:8px 0;font-weight:700;border-top:2px solid rgba(128,140,190,.3)}
+.old li:before{content:"✕";color:#e0382f;margin-right:12px}.new li:before{content:"✓";color:#9dffc4;margin-right:12px}
+.old li,.old h3{text-decoration:none}.old li{color:var(--mut)}
+/* features (dark) */
+.dark{background:var(--ink);color:#fff}
+.dark .lead{color:#b3bdd0}
+.bento{display:grid;grid-template-columns:repeat(6,1fr);gap:16px}
+.cell{border:2px solid rgba(255,255,255,.16);border-radius:28px;padding:28px;background:#112238;transition:border-color .2s,transform .2s}
+.cell:hover{border-color:var(--orange);transform:translateY(-4px)}
+.cell h3{font-size:21px;margin-bottom:6px}.cell p{color:#b3bdd0;font-size:15.5px}
+.a{grid-column:span 4}.b,.c,.d,.e{grid-column:span 2}
+.wave{display:flex;align-items:center;gap:5px;height:76px;margin-top:22px}
+.wave i{flex:1;border-radius:9px;background:linear-gradient(#ffd98a,var(--orange));height:20%;animation:w2 1.3s ease-in-out infinite}
+.wave i:nth-child(3n){animation-delay:-.4s}.wave i:nth-child(3n+1){animation-delay:-.8s}.wave i:nth-child(5n){animation-duration:.9s}
+@keyframes w2{50%{height:100%}}
+.bub{margin-top:18px;background:#0d4a34;border-radius:16px 16px 4px 16px;padding:11px 14px;font-weight:700;font-size:14px}
+.bub div{display:flex;justify-content:space-between;color:#8ff5bd;margin-top:3px}
+.udh div{display:flex;justify-content:space-between;background:#1b3050;border-radius:12px;padding:9px 12px;margin-top:8px;font-weight:700;font-size:14px}
+.udh b{color:#ffa45c}
+.bars{display:flex;align-items:flex-end;gap:7px;height:70px;margin-top:16px}
+.bars i{flex:1;border-radius:7px 7px 3px 3px;background:var(--orange);transform-origin:bottom;animation:gr 3s ease-in-out infinite}
+.bars i:nth-child(1){height:40%}.bars i:nth-child(2){height:62%;animation-delay:.15s}.bars i:nth-child(3){height:48%;animation-delay:.3s}.bars i:nth-child(4){height:85%;animation-delay:.45s}.bars i:nth-child(5){height:100%;animation-delay:.6s}
+@keyframes gr{50%{transform:scaleY(.7)}}
+.note{margin-top:16px;background:#fff;color:var(--ink);border-radius:14px;padding:12px 14px;font-weight:800;display:flex;justify-content:space-between;gap:10px;font-size:14px}
+.note span{color:var(--mut);font-size:13px}
+/* steps */
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;counter-reset:s}
+.st{border:2px solid var(--ink);border-radius:28px;padding:28px;background:#fff}
+.st:before{counter-increment:s;content:counter(s);display:grid;place-items:center;width:48px;height:48px;border-radius:50%;background:var(--orange);color:var(--ink);font-weight:800;font-size:22px;border:2px solid var(--ink);margin-bottom:18px}
+.st h3{font-size:22px;margin-bottom:6px}.st p{color:var(--mut);font-size:15.5px}
+/* faq */
+.faq{max-width:800px}
+details{border:2px solid var(--ink);background:#fff;border-radius:20px;margin-bottom:12px;overflow:hidden}
+summary{cursor:pointer;list-style:none;font-weight:800;font-size:17px;padding:20px 24px;display:flex;justify-content:space-between;gap:14px}
+summary::-webkit-details-marker{display:none}
+summary:after{content:"+";font-size:26px;line-height:1;color:var(--blue);transition:transform .2s}
+details[open] summary:after{transform:rotate(45deg)}
+details[open]{background:#fbf1dc}
+details p{padding:0 24px 22px;color:var(--mut)}
+/* cta */
+.cta{border:2px solid var(--ink);border-radius:36px;padding:68px 28px;text-align:center;background:var(--blue);color:#fff;box-shadow:10px 10px 0 var(--ink)}
+.cta h2{font-size:clamp(34px,5.6vw,64px);line-height:1.08;letter-spacing:-.035em;margin-bottom:12px}
+.cta p{margin-bottom:28px;opacity:.9;font-size:18px}
+.cta .btn{background:var(--orange);color:var(--ink)}
+.cta .btn svg{fill:var(--ink)}
+footer{text-align:center;padding:50px 22px 110px;color:var(--mut);font-size:14.5px}
+footer .brand{justify-content:center;color:var(--ink);margin-bottom:8px}
+footer nav{display:flex;gap:22px;justify-content:center;margin-top:10px;font-weight:700;color:var(--ink)}
+.bar{display:none}
+@media(max-width:900px){
+  .hero{grid-template-columns:1fr;padding-top:40px}
+  .ba,.steps,.bento{grid-template-columns:1fr}.a,.b,.c,.d,.e{grid-column:auto}
+  .lnk,.navr .btn.sm{display:none}section{padding:60px 0}
+  .blk{width:240px;transform:translate(14px,14px) rotate(3deg)}
+  .btn,.pill,.tabs button,summary{min-height:44px}
+  .pill{min-width:44px}
+  footer nav a{display:inline-flex;align-items:center;min-height:44px}
+  .shots{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding:0 22px;gap:16px;margin:0 -22px;padding:4px 22px 18px;-webkit-overflow-scrolling:touch}
+  .shot{flex:0 0 70%;max-width:260px;scroll-snap-align:center}
+  .bar{display:block;position:fixed;left:14px;right:14px;bottom:14px;z-index:40}.bar .btn{width:100%;justify-content:center}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute"><symbol id="and" viewBox="0 0 24 24"><path d="M17.6 9.5l1.7-3a.4.4 0 00-.7-.4l-1.7 3a10.4 10.4 0 00-8.4 0l-1.7-3a.4.4 0 00-.7.4l1.7 3A9.3 9.3 0 003 17h18a9.3 9.3 0 00-3.4-7.5zM8.5 14.5a1 1 0 110-2 1 1 0 010 2zm7 0a1 1 0 110-2 1 1 0 010 2z"/></symbol></svg>
+
+<nav class="top"><div class="wrap in">
+  <a class="brand" href="#"><img src="logo.png" alt="Vyas Voice logo"> Vyas Voice</a>
+  <div class="navr">
+    <a class="lnk" href="#features"><span data-hi>खूबियाँ</span><span data-en>Features</span></a>
+    <a class="lnk" href="#faq"><span data-hi>सवाल</span><span data-en>FAQ</span></a>
+    <button class="pill" id="lang" type="button" aria-label="भाषा बदलकर English करें" aria-pressed="false">English</button>
+    <a class="btn sm" href="https://drive.google.com/file/d/1EmYVVkyWj2qsjiMhXJo-R1yAqIN0yntI/view?usp=drive_link"><svg><use href="#and"/></svg><span data-hi>डाउनलोड</span><span data-en>Download</span></a>
+  </div>
+</div></nav>
+
+<div class="top-bg"><div class="wrap">
+<header class="hero">
+  <div>
+    <span class="tag"><i></i><span data-hi>दुकानदारों के लिए, हिंदी में बोलिए</span><span data-en>For shopkeepers, speak in Hindi</span></span>
+    <h1><span data-hi>बोलिए,<br><span class="mk">बिल बन गया।</span></span><span data-en>Just say it.<br><span class="mk">Bill done.</span></span></h1>
+    <p class="sub"><span data-hi>"दो किलो चीनी, एक साड़ी बारह सौ।" बस इतना बोलिए। Vyas Voice बिल बनाता है, हिसाब रखता है और ग्राहक को WhatsApp पर भेज देता है।</span><span data-en>"Two kilo sugar, one saree twelve hundred." That is all you say. Vyas Voice makes the bill, keeps the books and sends it on WhatsApp.</span></p>
+    <div class="ctas">
+      <a class="btn" href="https://drive.google.com/file/d/1EmYVVkyWj2qsjiMhXJo-R1yAqIN0yntI/view?usp=drive_link"><svg><use href="#and"/></svg><span data-hi>Android पर डाउनलोड करें</span><span data-en>Download for Android</span></a>
+      <span class="free"><span data-hi>मुफ़्त APK फ़ाइल</span><span data-en>Free APK file</span></span>
+    </div>
+    <div class="facts"><span><span data-hi>हिंदी + English</span><span data-en>Hindi + English</span></span><span><span data-hi>बिल पर UPI QR</span><span data-en>UPI QR on bill</span></span><span><span data-hi>कम टाइपिंग</span><span data-en>Very little typing</span></span></div>
+  </div>
+
+  <div class="stage" id="stage">
+    <div class="blk" aria-hidden="true"></div>
+    <div class="say"><div class="wv" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><span id="say">&nbsp;</span></div>
+    <div class="rc"><div class="paper">
+      <div class="rh"><img src="logo.png" alt=""><div><b>Vyas Voice</b><small><span id="dt"></span> &nbsp;<span data-hi>बिल #0247</span><span data-en>Bill #0247</span></small></div></div>
+      <div class="items" id="items"></div>
+      <div class="tot" id="total"><span><span data-hi>कुल</span><span data-en>Total</span></span><b id="sum">₹0</b></div>
+      <div class="qr"><i></i><span><span data-hi>UPI से चुकाएँ<br>धन्यवाद, फिर पधारिए!</span><span data-en>Pay by UPI.<br>Thank you, visit again!</span></span></div>
+      <div class="stamp" id="stamp"><span data-hi>WhatsApp ✓<br>भेज दिया</span><span data-en>WhatsApp ✓<br>Sent</span></div>
+    </div></div>
+    <div class="ctrl">
+      <button class="mic" id="mic" type="button" aria-label="Demo"><svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 003-3V6a3 3 0 10-6 0v6a3 3 0 003 3zm5-3a5 5 0 01-10 0H5a7 7 0 006 6.9V22h2v-3.1A7 7 0 0019 12z"/></svg></button>
+      <div class="tabs"><button type="button" class="on" data-s="0"><span data-hi>किराना</span><span data-en>Kirana</span></button><button type="button" data-s="1"><span data-hi>साड़ी सेंटर</span><span data-en>Saree Centre</span></button></div>
+    </div>
+  </div>
+</header>
+</div></div>
+
+<div class="tick" aria-hidden="true"><div class="row" id="row"></div></div>
+
+<main class="wrap">
+<section>
+  <div class="head"><h2 class="h2"><span data-hi>ऐप ऐसा दिखता है</span><span data-en>What the app looks like</span></h2></div>
+  <div class="shots">
+    <figure class="shot"><div class="scr"><img src="shot-home.png" data-alt-hi="Vyas Voice ऐप की होम स्क्रीन" data-alt-en="Vyas Voice app home screen" alt="Vyas Voice ऐप की होम स्क्रीन" loading="lazy"></div></figure>
+    <figure class="shot"><div class="scr"><img src="shot-bill.png" data-alt-hi="आवाज़ से नया बिल बनाने की स्क्रीन" data-alt-en="New sale by voice screen" alt="आवाज़ से नया बिल बनाने की स्क्रीन" loading="lazy"></div></figure>
+    <figure class="shot"><div class="scr"><img src="shot-products.png" data-alt-hi="प्रोडक्ट्स की सूची और स्टॉक" data-alt-en="Product list with stock" alt="प्रोडक्ट्स की सूची और स्टॉक" loading="lazy"></div></figure>
+  </div>
+</section>
+<section>
+  <div class="head"><h2 class="h2"><span data-hi>कॉपी-बही छोड़िए।<br>अब बोलकर बिल।</span><span data-en>Leave the ledger.<br>Bill by voice.</span></h2></div>
+  <div class="ba">
+    <div class="pane old"><h3><span data-hi>पहले</span><span data-en>Before</span></h3><p><span data-hi>हाथ से लिखना, जोड़ना, भूल जाना।</span><span data-en>Write, add up, forget.</span></p><ul><li><span data-hi>बिल बनाने में समय</span><span data-en>Slow billing</span></li><li><span data-hi>उधार लिखना भूल गए</span><span data-en>Udhaar forgotten</span></li><li><span data-hi>शाम को हिसाब मिलाना</span><span data-en>Evening tally</span></li></ul></div>
+    <div class="pane new"><h3><span data-hi>अब</span><span data-en>With Vyas Voice</span></h3><p><span data-hi>बोलिए। बिल, हिसाब और रिपोर्ट अपने आप।</span><span data-en>Speak. Bill, books and report happen by themselves.</span></p><ul><li><span data-hi>कुछ सेकंड में बिल</span><span data-en>Bill in seconds</span></li><li><span data-hi>किसका कितना बाकी, सब दर्ज</span><span data-en>Every udhaar recorded</span></li><li><span data-hi>आज की बिक्री एक नज़र में</span><span data-en>Today's sales at a glance</span></li></ul></div>
+  </div>
+</section>
+</main>
+
+<div class="dark" id="features"><div class="wrap"><section>
+  <div class="head"><h2 class="h2"><span data-hi>दुकान का सारा काम,<br>एक ऐप में।</span><span data-en>The whole shop,<br>in one app.</span></h2><p class="lead"><span data-hi>छोटी दुकान के रोज़ के काम, बिना किसी झंझट के।</span><span data-en>The daily jobs of a small shop, without the hassle.</span></p></div>
+  <div class="bento">
+    <div class="cell a"><h3><span data-hi>आवाज़ से बिल</span><span data-en>Voice billing</span></h3><p><span data-hi>हिंदी या अंग्रेज़ी में सामान और दाम बोलिए। बिल तैयार।</span><span data-en>Say items and prices in Hindi or English. Bill ready.</span></p><div class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+    <div class="cell b"><h3><span data-hi>WhatsApp पर बिल</span><span data-en>Bill on WhatsApp</span></h3><p><span data-hi>ग्राहक की चैट सीधे खुलती है।</span><span data-en>The customer's chat opens directly.</span></p><div class="bub">आपका बिल<div><span>कुल</span><b>₹250</b></div></div></div>
+    <div class="cell c"><h3><span data-hi>उधार का हिसाब</span><span data-en>Udhaar tracker</span></h3><p><span data-hi>किसका कितना बाकी।</span><span data-en>Who owes what.</span></p><div class="udh"><div><span>रमेश जी</span><b>₹450</b></div><div><span>सीमा मैडम</span><b>₹1,200</b></div></div></div>
+    <div class="cell d"><h3><span data-hi>रोज़ की रिपोर्ट</span><span data-en>Daily report</span></h3><p><span data-hi>आज, हफ्ता, महीना।</span><span data-en>Today, week, month.</span></p><div class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div></div>
+    <div class="cell e"><h3><span data-hi>UPI QR और आपका संदेश</span><span data-en>UPI QR and your note</span></h3><p><span data-hi>बिल पर QR और "धन्यवाद" जैसी 1-2 लाइन।</span><span data-en>A QR and a line like "thank you" on every bill.</span></p><div class="note">बिल<span>धन्यवाद, फिर पधारिए!</span></div></div>
+  </div>
+</section></div></div>
+
+<main class="wrap">
+<section>
+  <div class="head"><h2 class="h2"><span data-hi>तीन कदम। बस।</span><span data-en>Three steps. That's it.</span></h2></div>
+  <div class="steps">
+    <div class="st"><h3><span data-hi>माइक दबाइए</span><span data-en>Tap the mic</span></h3><p><span data-hi>और सामान-दाम बोलिए, जैसे आप ग्राहक से बोलते हैं।</span><span data-en>And say the items and prices, the way you speak to a customer.</span></p></div>
+    <div class="st"><h3><span data-hi>बिल देखिए</span><span data-en>Check the bill</span></h3><p><span data-hi>सामान, दाम और कुल जोड़ तुरंत सामने।</span><span data-en>Items, prices and the total appear right away.</span></p></div>
+    <div class="st"><h3><span data-hi>WhatsApp पर भेजिए</span><span data-en>Send on WhatsApp</span></h3><p><span data-hi>बिल की फोटो और UPI QR के साथ, ग्राहक की चैट में।</span><span data-en>With the bill image and UPI QR, in the customer's chat.</span></p></div>
+  </div>
+</section>
+
+<section id="faq" style="padding-top:0">
+  <div class="head"><h2 class="h2"><span data-hi>कुछ सवाल?</span><span data-en>Questions?</span></h2></div>
+  <div class="faq">
+    <details><summary><span data-hi>ऐप कैसे इंस्टॉल करूँ?</span><span data-en>How do I install it?</span></summary><p><span data-hi>"Android पर डाउनलोड करें" दबाइए, फाइल खोलिए और "इंस्टॉल" दबाइए। फोन पूछे तो "अनजान स्रोत से इंस्टॉल" की अनुमति दे दीजिए। पहली बार ऐप खोलकर 1 मिनट रुकिए, फिर ऐप बंद करके दोबारा खोलिए।</span><span data-en>Tap "Download for Android", open the file and press Install. If the phone asks, allow installs from unknown sources. Open the app once, wait a minute, close it fully and open it again.</span></p></details>
+    <details><summary><span data-hi>इंस्टॉल करते समय फ़ोन वॉर्निंग दे तो?</span><span data-en>What if the phone shows a warning while installing?</span></summary><p><span data-hi>APK Play Store से नहीं आता, इसलिए Android "unknown source" या "Play Protect" की वॉर्निंग दिखा सकता है। "Install anyway" या "Settings → इस स्रोत को अनुमति दें" दबाइए। ऐप हमारी ही टीम ने बनाया है।</span><span data-en>The APK doesn't come from the Play Store, so Android may show an "unknown source" or "Play Protect" warning. Tap "Install anyway" or go to Settings and allow this source. The app is built by our own team.</span></p></details>
+    <details><summary><span data-hi>शुरू करने के लिए क्या चाहिए?</span><span data-en>What do I need to start?</span></summary><p><span data-hi>अपनी दुकान का कोड, दुकान का नाम और मोबाइल नंबर। कोड हमसे मिलेगा। इसे पासवर्ड की तरह रखिए, किसी को मत बताइए।</span><span data-en>Your shop code, shop name and mobile number. We give you the code. Treat it like a password.</span></p></details>
+    <details><summary><span data-hi>क्या iPhone पर चलता है?</span><span data-en>Does it work on iPhone?</span></summary><p><span data-hi>अभी सिर्फ़ Android पर।</span><span data-en>Android only for now.</span></p></details>
+    <details><summary><span data-hi>मेरी आवाज़ और बिक्री का डेटा कहाँ जाता है?</span><span data-en>Where does my voice and sales data go?</span></summary><p><span data-hi>बोली हुई बात समझने के लिए आवाज़ सर्वर पर भेजी जाती है, पर ऑडियो सेव नहीं होता। बिक्री का डेटा सिर्फ़ आपकी दुकान के नाम से रखा जाता है। पूरी जानकारी Privacy पेज पर है।</span><span data-en>Audio is sent to our server to understand speech, but it is not stored. Sales data is kept under your shop only. Details are on the Privacy page.</span></p></details>
+  </div>
+</section>
+
+<section style="padding-top:0">
+  <div class="cta">
+    <h2><span data-hi>आज से ही बोलकर<br>बिल बनाइए।</span><span data-en>Start billing<br>by voice today.</span></h2>
+    <p><span data-hi>मुफ़्त डाउनलोड। हिंदी में बोलिए, बाकी हम संभालेंगे।</span><span data-en>Free download. Speak in Hindi, we handle the rest.</span></p>
+    <a class="btn" href="https://drive.google.com/file/d/1EmYVVkyWj2qsjiMhXJo-R1yAqIN0yntI/view?usp=drive_link"><svg><use href="#and"/></svg><span data-hi>Android पर डाउनलोड करें</span><span data-en>Download for Android</span></a>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="brand"><img src="logo.png" alt="" width="30" height="30"> Vyas Voice</div>
+  <p style="font-weight:800;color:var(--ink)"><span data-hi>आपकी आवाज़, आपका व्यापार।</span><span data-en>Your voice. Your business.</span></p><p><span data-hi>छोटी दुकानों के लिए आवाज़ वाला बिलिंग ऐप।</span><span data-en>Voice billing for small shops.</span></p>
+  <nav><a href="privacy.html">Privacy</a><a href="mailto:nirmalmewada440@gmail.com">Contact</a></nav>
+  <p style="margin-top:14px">© 2026 Vyas Voice · Quadrelix</p>
+</footer>
+
+<div class="bar"><a class="btn" href="https://drive.google.com/file/d/1EmYVVkyWj2qsjiMhXJo-R1yAqIN0yntI/view?usp=drive_link"><svg><use href="#and"/></svg><span data-hi>Android पर डाउनलोड करें</span><span data-en>Download for Android</span></a></div>
+
+<script>
+(function(){
+  var $=function(i){return document.getElementById(i)},btn=$('lang'),row=$('row');
+  var T={hi:['किराना','साड़ी सेंटर','कपड़ा'],en:['Kirana','Saree Centre','Clothing']};
+  function tick(en){var h=T[en?'en':'hi'].map(function(x){return '<span>'+x+'</span>'}).join('');h=h+h+h+h;row.innerHTML=h+h}
+  function set(en){
+    document.body.classList.toggle('en',en);document.documentElement.lang=en?'en':'hi';
+    btn.textContent=en?'हिंदी':'English';
+    btn.setAttribute('aria-pressed',en?'true':'false');
+    btn.setAttribute('aria-label',en?'Switch language to हिंदी (Hindi)':'भाषा बदलकर English करें');
+    tick(en);
+    document.querySelectorAll('img[data-alt-hi]').forEach(function(im){im.alt=en?im.dataset.altEn:im.dataset.altHi});
+    try{localStorage.setItem('bm_lang',en?'en':'hi')}catch(e){}
+  }
+  var saved=null;try{saved=localStorage.getItem('bm_lang')}catch(e){}
+  $('dt').textContent=new Date().toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
+  set(saved==='en');
+
+  var S=[
+    {say:{hi:'दो किलो चीनी सौ, चाय साठ, साबुन तीन नब्बे',en:'Two kilo sugar 100, tea 60, soap three for 90'},it:[['चीनी 2 किलो',100],['चाय 1 पैकेट',60],['साबुन 3',90]]},
+    {say:{hi:'एक साड़ी बारह सौ, ब्लाउज़ पीस ढाई सौ',en:'One saree twelve hundred, blouse piece two fifty'},it:[['साड़ी 1',1200],['ब्लाउज़ पीस',250]]}
+  ];
+  var say=$('say'),items=$('items'),total=$('total'),sum=$('sum'),stamp=$('stamp'),stage=$('stage'),
+      tabs=document.querySelectorAll('.tabs button'),reduce=matchMedia('(prefers-reduced-motion:reduce)').matches,cur=0,timers=[];
+  function later(f,ms){timers.push(setTimeout(f,ms))}
+  function fmt(n){return '₹'+n.toLocaleString('en-IN')}
+  function row2(x){return '<div class="it"><span>'+x[0]+'</span><span>'+fmt(x[1])+'</span></div>'}
+  function reset(){timers.forEach(clearTimeout);timers=[];say.innerHTML='&nbsp;';items.innerHTML='';total.classList.remove('on');stamp.classList.remove('on');sum.textContent='₹0';stage.classList.remove('rec')}
+  function show(i){
+    cur=i;reset();tabs.forEach(function(t,k){t.classList.toggle('on',k===i)});
+    var d=S[i],txt=d.say[document.body.classList.contains('en')?'en':'hi'],t=d.it.reduce(function(a,x){return a+x[1]},0);
+    if(reduce){say.textContent=txt;d.it.forEach(function(x){items.insertAdjacentHTML('beforeend',row2(x))});sum.textContent=fmt(t);total.classList.add('on');stamp.classList.add('on');return}
+    stage.classList.add('rec');
+    var n=0;(function typ(){say.textContent=txt.slice(0,++n);if(n<txt.length)later(typ,45);else{stage.classList.remove('rec');later(add,300)}})();
+    var k=0;function add(){
+      if(k<d.it.length){items.insertAdjacentHTML('beforeend',row2(d.it[k++]));later(add,550)}
+      else{total.classList.add('on');var v=0,st=Math.ceil(t/16);(function c(){v=Math.min(t,v+st);sum.textContent=fmt(v);if(v<t)later(c,30);else later(function(){stamp.classList.add('on');later(function(){show((cur+1)%S.length)},4500)},400)})()}
+    }
+  }
+  btn.addEventListener('click',function(){set(!document.body.classList.contains('en'));show(cur)});
+  tabs.forEach(function(b){b.addEventListener('click',function(){show(+b.dataset.s)})});
+  $('mic').addEventListener('click',function(){show(cur)});
+  show(0);
+})();
+</script>
+</body>
+</html>

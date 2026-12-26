@@ -1,4 +1,4 @@
-# BizMate AI — Mobile App Design
+# Vyas Voice — Mobile App Design
 
 The living design record for `mobile-app/`. Every UI change is planned here
 first, then built. Newest change at the top of the change log.
@@ -52,7 +52,7 @@ The Home header's right side holds two separate controls side by side
 
 ```
 ┌──────────────────────────────────────────────┐
-│ [logo] BizMate AI      [हिं|EN] [DS Dev Sh…] │
+│ [logo] Vyas Voice      [हिं|EN] [DS Dev Sh…] │
 └──────────────────────────────────────────────┘
 ```
 
@@ -74,7 +74,7 @@ every other account-level feature in one place.
 
 ```
 ┌──────────────────────────────────────────────┐
-│ [logo] BizMate AI                       (DS)•│
+│ [logo] Vyas Voice                       (DS)•│
 └──────────────────────────────────────────────┘
                                          avatar, 40×40
                                          • = orange dot when something needs setup
@@ -111,7 +111,7 @@ every other account-level feature in one place.
 ├──────────────────────────────────────────────┤
 │  [⇄] Switch shop                              │  red text, confirm alert
 │                                               │
-│              BizMate AI · v1.0.0              │  faint, 11
+│              Vyas Voice · v1.0.0              │  faint, 11
 └──────────────────────────────────────────────┘
 ```
 

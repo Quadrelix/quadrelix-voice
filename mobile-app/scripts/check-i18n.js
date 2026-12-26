@@ -27,7 +27,7 @@ for (const f of fs.readdirSync(stringsDir).filter((n) => n.endsWith('.js'))) {
   for (const key of Object.keys(k.en)) if (!(key in k.hi)) { console.log(`MISSING hi  ${f}: ${key}`); problems++; }
   for (const key of Object.keys(k.hi)) if (!(key in k.en)) { console.log(`MISSING en  ${f}: ${key}`); problems++; }
   for (const [key, v] of Object.entries(k.hi)) {
-    if (v && !/[ऀ-ॿ]/.test(v) && /[A-Za-z]{4,}/.test(v) && !/^(WhatsApp|UPI|OTP|PIN|EN|BizMate|[₹\d\s{}.,:-]+)/i.test(v)) {
+    if (v && !/[ऀ-ॿ]/.test(v) && /[A-Za-z]{4,}/.test(v) && !/^(WhatsApp|UPI|OTP|PIN|EN|BizMate|Vyas|[₹\d\s{}.,:-]+)/i.test(v)) {
       console.log(`CHECK hi has no Devanagari  ${f}: ${key} = ${v}`);
     }
   }
