@@ -47,6 +47,9 @@ export default function HandsFreeScreen() {
   const [total, setTotal] = useState(0);
   const [detectedPhone, setDetectedPhone] = useState(null);
   const [lastHeard, setLastHeard] = useState('');
+  // What the backend understood, in one sentence, or the one question it needs
+  // answered. Comes ready-made from the server, in the shopkeeper's language.
+  const [assistantNote, setAssistantNote] = useState({ text: '', ask: false });
   const [parseError, setParseError] = useState(null);
   const [phoneHint, setPhoneHint] = useState(null); // garbled number — ask for a repeat
   const [voiceHint, setVoiceHint] = useState(null); // Voice Lock rejection — 2 s, non-blocking
@@ -126,6 +129,9 @@ export default function HandsFreeScreen() {
       }
       const parseErr = data.parse_error ?? null;
       setParseError(parseErr == null ? null : errorMessage(parseErr));
+      // Chatter comes back with no message, so a stale one is cleared rather
+      // than left looking like it still applies.
+      setAssistantNote({ text: data.message || '', ask: Boolean(data.needs_clarification) });
       if (data.detected_phone) setPhoneSafe(data.detected_phone);
       // Sarvam garbled the dictated number (only some digit-words came
       // through) — say so, otherwise the shopkeeper has no idea why nothing
@@ -359,6 +365,7 @@ export default function HandsFreeScreen() {
     clearCountdown();
     setItems([]); setTotal(0); setTxnId(null); setPhoneSafe(null);
     setLastHeard(''); setParseError(null); setSendResult(null); setErrorMsg(null);
+    setAssistantNote({ text: '', ask: false });
     setDeliveryStatus(null);
     setPhoneHint(null);
     setBillUrl(null);
@@ -508,6 +515,11 @@ export default function HandsFreeScreen() {
           "{lastHeard}"
         </Text>
       )}
+      {!!assistantNote.text && (
+        <Text style={[st.assistantNote, assistantNote.ask && st.assistantAsk]} numberOfLines={3}>
+          {assistantNote.text}
+        </Text>
+      )}
       {!!parseError && (
         <Text style={st.parseError} numberOfLines={2}>{t('handsfree.parseError', { err: parseError })}</Text>
       )}
@@ -606,6 +618,13 @@ const st = StyleSheet.create({
     color: colors.sub, fontSize: 13, fontStyle: 'italic',
     backgroundColor: colors.card, borderRadius: 12, padding: 10, marginBottom: 4,
     borderWidth: 1, borderColor: colors.line,
+  },
+  assistantNote: {
+    color: colors.text, fontSize: 14, fontWeight: '700', marginBottom: 6, paddingHorizontal: 4,
+  },
+  // A question waiting on the shopkeeper: stands out so it is answered, not scrolled past.
+  assistantAsk: {
+    color: '#B45309', backgroundColor: colors.orangeSoft, borderRadius: 12, padding: 10, lineHeight: 20,
   },
   parseError: { color: colors.orange, fontSize: 12, marginBottom: 6 },
   phoneHint: {

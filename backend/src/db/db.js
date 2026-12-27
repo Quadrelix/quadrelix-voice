@@ -89,6 +89,12 @@ class BillFrozenError extends Error {
   }
 }
 
+function itemsChangedError() {
+  const err = new Error("The bill changed while this edit was being worked out");
+  err.code = "items_changed";
+  return err;
+}
+
 // What /finalize and /generate-bill both require before a sale may complete.
 function assertBillable(txn) {
   if (!txn.items || !txn.items.length) throw new Error("This bill has no items on it yet");
@@ -282,6 +288,30 @@ const pgImpl = {
     // Both values use the locked row in ONE UPDATE. A concurrent item append
     // or price edit must not be overwritten by a second total-only write.
     if (!rows.length) await explainNoMatch(transaction_id, "Transaction or item not found");
+    return shapeTransaction(rows[0]);
+  },
+
+  // Swap the whole item list in one statement, but only if nobody changed it
+  // since the caller read it (`expected`). Two sentences spoken close together
+  // each compute their edit from the same bill; without this guard the second
+  // write would silently undo the first.
+  async replaceItems(transaction_id, items, expected) {
+    const total = items.reduce((sum, i) => sum + (i.line_total || 0), 0);
+    const rows = await query(
+      `UPDATE transactions SET items = $2::jsonb, total_amount = $4
+        WHERE transaction_id = $1 AND finalized_at IS NULL AND items = $3::jsonb
+      RETURNING *`,
+      [transaction_id, JSON.stringify(items), JSON.stringify(expected), total]
+    );
+    if (!rows.length) {
+      // Three different reasons for "no row": explainNoMatch always throws, so it
+      // cannot be used here, or a stale edit would be reported as "not found"
+      // and the caller would never retry it against the fresh bill.
+      const current = await query("SELECT finalized_at FROM transactions WHERE transaction_id=$1", [transaction_id]);
+      if (!current.length) throw new Error("Transaction not found");
+      if (current[0].finalized_at) throw new BillFrozenError();
+      throw itemsChangedError();
+    }
     return shapeTransaction(rows[0]);
   },
 
@@ -578,6 +608,19 @@ const lowdbImpl = (() => {
       return txn;
     },
 
+    async replaceItems(transaction_id, items, expected) {
+      const db = backend();
+      await db.read();
+      const txn = db.data.transactions.find((t) => t.transaction_id === transaction_id);
+      if (!txn) throw new Error("Transaction not found");
+      if (txn.finalized_at) throw new BillFrozenError();
+      if (JSON.stringify(txn.items) !== JSON.stringify(expected)) throw itemsChangedError();
+      txn.items = items;
+      txn.total_amount = items.reduce((sum, i) => sum + (i.line_total || 0), 0);
+      await save();
+      return txn;
+    },
+
     async setCustomerPhone(transaction_id, phone) {
       const db = backend();
       await db.read();
@@ -719,6 +762,7 @@ module.exports = {
   createTransaction: (...a) => impl.createTransaction(...a),
   addItemsToTransaction: (...a) => impl.addItemsToTransaction(...a),
   updateItemPrice: (...a) => impl.updateItemPrice(...a),
+  replaceItems: (...a) => impl.replaceItems(...a),
   setCustomerPhone: (...a) => impl.setCustomerPhone(...a),
   setPaymentStatus: (...a) => impl.setPaymentStatus(...a),
   finalizeSale: (...a) => impl.finalizeSale(...a),
