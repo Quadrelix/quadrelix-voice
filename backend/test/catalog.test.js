@@ -224,3 +224,57 @@ test("a catalog product can be saved without a selling price", async () => {
   assert.strictEqual(found.selling_price, null);
   assert.strictEqual(found.purchase_price, 30);
 });
+
+// --- linkToCatalog: the model picks the catalog product, we verify it --------
+
+test("a spelling the word matcher cannot link is linked when the model names the catalog product", () => {
+  const { linkToCatalog } = require("../src/services/productMatch");
+  const products = [
+    { product_id: "p1", name: "Saree", purchase_price: 300, selling_price: 500 },
+    { product_id: "p2", name: "Kurta", purchase_price: 200, selling_price: 400 },
+  ];
+  const sari = { product: "sari", quantity: 2, price: null, catalogName: "Saree" };
+  linkToCatalog([sari], products);
+  assert.strictEqual(sari.product, "Saree", "the bill carries the catalog's own spelling");
+  assert.strictEqual(sari.product_id, "p1");
+  assert.strictEqual(sari.purchase_price, 300);
+  assert.strictEqual(sari.price, 500, "unspoken price comes from the catalog");
+});
+
+test("a spoken price is never overwritten by the catalog", () => {
+  const { linkToCatalog } = require("../src/services/productMatch");
+  const products = [{ product_id: "p1", name: "Saree", selling_price: 500 }];
+  const item = { product: "sari", quantity: 1, price: 450, catalogName: "Saree" };
+  linkToCatalog([item], products);
+  assert.strictEqual(item.price, 450);
+});
+
+test("a catalog name the model made up links nothing", () => {
+  const { linkToCatalog } = require("../src/services/productMatch");
+  const products = [{ product_id: "p1", name: "Saree", selling_price: 500 }];
+  const item = { product: "lehenga", quantity: 1, price: null, catalogName: "Silk Lehenga" };
+  linkToCatalog([item], products);
+  assert.strictEqual(item.product_id, undefined);
+  assert.strictEqual(item.product, "lehenga");
+  assert.strictEqual(item.price, null);
+});
+
+test("two catalog products with the same name are ambiguous: no link", () => {
+  const { linkToCatalog } = require("../src/services/productMatch");
+  const products = [
+    { product_id: "p1", name: "Sabun", brand: "Lux", selling_price: 30 },
+    { product_id: "p2", name: "Sabun", brand: "Dettol", selling_price: 40 },
+  ];
+  const item = { product: "sabun", quantity: 1, price: null, catalogName: "Sabun" };
+  linkToCatalog([item], products);
+  assert.strictEqual(item.product_id, undefined);
+});
+
+test("with no catalogName the old word matcher still applies", () => {
+  const { linkToCatalog } = require("../src/services/productMatch");
+  const products = [{ product_id: "p1", name: "Tata Namak", selling_price: 25 }];
+  const item = { product: "namak", quantity: 1, price: null };
+  linkToCatalog([item], products);
+  assert.strictEqual(item.product_id, "p1");
+  assert.strictEqual(item.price, 25);
+});

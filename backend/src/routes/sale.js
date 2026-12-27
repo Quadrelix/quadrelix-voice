@@ -12,7 +12,7 @@ const { generateBillImage } = require("../services/billImage");
 const { sendBillOnWhatsApp } = require("../services/whatsapp");
 const { findPhoneNumber } = require("../services/phoneNumber");
 const { hasItemContent, matchPriceFill } = require("../services/utterance");
-const { autoFillPrices } = require("../services/productMatch");
+const { autoFillPrices, linkToCatalog } = require("../services/productMatch");
 const { dailyReport, toISTDate } = require("../services/report");
 const voice = require("../services/voiceVerify");
 const { rateLimit, concurrency, lockout, clientIp } = require("../middleware/limits");
@@ -207,6 +207,20 @@ function rememberSpeech(key, line) {
   if (recentSpeech.size > RECENT_BILLS) recentSpeech.delete(recentSpeech.keys().next().value);
 }
 
+// Selling more than the catalog says is in stock is allowed (the count may just
+// be stale) but must not be silent: stock never goes below 0, so an oversell
+// would otherwise vanish. Only products with a stock count above 0 are checked,
+// because 0 is also what a shop that never tracks stock has.
+function stockWarning(items, products) {
+  const byId = new Map(products.map((p) => [p.product_id, p]));
+  const short = items
+    .filter((i) => i.product_id != null)
+    .map((i) => ({ item: i, product: byId.get(i.product_id) }))
+    .filter(({ item, product }) => product && product.stock_qty > 0 && item.quantity > product.stock_qty)
+    .map(({ item, product }) => `${item.product_name}: stock mein sirf ${product.stock_qty} hain`);
+  return short.length ? `Dhyan: ${short.join(", ")}` : "";
+}
+
 // True while the app has asked a question and not yet heard an answer: the
 // answer ("saree ka", "pehle wala") often has no number in it, so it must not be
 // stopped at the digit gate.
@@ -249,7 +263,7 @@ async function applySpeech(shop, transaction, text) {
 
     // Catalog price/cost for NEW lines only; a line the shopkeeper is correcting
     // keeps whatever they just said.
-    autoFillPrices(verdict.actions.filter((a) => a.op === "add"), products);
+    linkToCatalog(verdict.actions.filter((a) => a.op === "add"), products);
     const filledPriceCount = verdict.actions.filter(
       (a) => a.op === "update" && a.price != null && existing[a.index] && existing[a.index].price == null
     ).length;
@@ -272,7 +286,8 @@ async function applySpeech(shop, transaction, text) {
         transaction: current,
         newItems: changes.some((c) => c.op === "add") ? newItems : [],
         // Said from what really happened to the bill, not from the model's wording.
-        changes, filledPriceCount, ignored: false, clarify: false, message: describeChanges(changes),
+        changes, filledPriceCount, ignored: false, clarify: false,
+        message: [describeChanges(changes), stockWarning(items, products)].filter(Boolean).join(". "),
       };
     } catch (err) {
       if (err.code !== "items_changed" || attempt === 1) throw err;
