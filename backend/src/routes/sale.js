@@ -6,7 +6,7 @@ const router = express.Router();
 
 const db = require("../db/db");
 const { parseWithRegex, interpretUtterance } = require("../services/parser");
-const { applyActions, hasEditCue } = require("../services/billEdit");
+const { applyActions, hasEditCue, describeChanges } = require("../services/billEdit");
 const { transcribeAudio } = require("../services/transcribe");
 const { generateBillImage } = require("../services/billImage");
 const { sendBillOnWhatsApp } = require("../services/whatsapp");
@@ -188,20 +188,63 @@ const MAX_OFFLINE_PRODUCT_WORDS = 5;
  *
  * -> { transaction, newItems, changes, filledPriceCount, ignored }
  */
+// The last few things said on each open bill, so "usko 5 kar do" and the answer
+// to a question the app just asked make sense. Memory only: a restart forgets
+// them, which costs a little context, never a wrong bill. Capped so it cannot
+// grow without bound.
+const recentSpeech = new Map();
+const RECENT_KEEP = 4;
+const RECENT_BILLS = 500;
+
+function pendingKey(shop) {
+  return `pending:${shop.shop_id}`;
+}
+
+function rememberSpeech(key, line) {
+  const lines = (recentSpeech.get(key) || []).concat(line).slice(-RECENT_KEEP);
+  recentSpeech.delete(key);
+  recentSpeech.set(key, lines);
+  if (recentSpeech.size > RECENT_BILLS) recentSpeech.delete(recentSpeech.keys().next().value);
+}
+
+// True while the app has asked a question and not yet heard an answer: the
+// answer ("saree ka", "pehle wala") often has no number in it, so it must not be
+// stopped at the digit gate.
+function awaitingAnswer(shop, transaction) {
+  const key = transaction ? transaction.transaction_id : pendingKey(shop);
+  const lines = recentSpeech.get(key) || [];
+  return lines.length > 0 && lines[lines.length - 1].includes("[app asked:");
+}
+
 async function applySpeech(shop, transaction, text) {
   const products = await db.listProducts(shop.shop_id);
   let current = transaction;
+  const catalog = products.map((p) => p.name).filter(Boolean);
 
   // Two attempts: if another sentence edited the bill while the model was
   // thinking, redo this one against the fresh bill instead of overwriting it.
   for (let attempt = 0; attempt < 2; attempt++) {
     const existing = current ? current.items : [];
-    const verdict = await interpretUtterance(text, existing);
+    const key = current ? current.transaction_id : pendingKey(shop);
+    const verdict = await interpretUtterance(text, existing, {
+      recent: recentSpeech.get(key) || [],
+      catalog,
+    });
 
     if (verdict === null) return applySpeechOffline(shop, current, text, products);
 
+    if (verdict.clarify) {
+      // Remember both halves, so the shopkeeper's answer ("100 wala") is read as
+      // an answer.
+      rememberSpeech(key, `${text} [app asked: ${verdict.reply}]`);
+      return {
+        transaction: current, newItems: [], changes: [], filledPriceCount: 0,
+        ignored: false, clarify: true, message: verdict.reply,
+      };
+    }
+
     if (!verdict.isSaleTalk || verdict.actions.length === 0) {
-      return { transaction: current, newItems: [], changes: [], filledPriceCount: 0, ignored: true };
+      return { transaction: current, newItems: [], changes: [], filledPriceCount: 0, ignored: true, message: "" };
     }
 
     // Catalog price/cost for NEW lines only; a line the shopkeeper is correcting
@@ -215,10 +258,22 @@ async function applySpeech(shop, transaction, text) {
     const newItems = items.slice(items.length - changes.filter((c) => c.op === "add").length);
 
     try {
+      const wasNew = !current;
       current = current
         ? await db.replaceItems(current.transaction_id, items, existing)
         : await db.createTransaction({ shop_id: shop.shop_id, items });
-      return { transaction: current, newItems: changes.some((c) => c.op === "add") ? newItems : [], changes, filledPriceCount, ignored: false };
+      if (wasNew) {
+        // The bill now has an id: carry over anything said before it existed.
+        for (const line of recentSpeech.get(pendingKey(shop)) || []) rememberSpeech(current.transaction_id, line);
+        recentSpeech.delete(pendingKey(shop));
+      }
+      rememberSpeech(current.transaction_id, text);
+      return {
+        transaction: current,
+        newItems: changes.some((c) => c.op === "add") ? newItems : [],
+        // Said from what really happened to the bill, not from the model's wording.
+        changes, filledPriceCount, ignored: false, clarify: false, message: describeChanges(changes),
+      };
     } catch (err) {
       if (err.code !== "items_changed" || attempt === 1) throw err;
       current = await db.getTransaction(current.transaction_id);
@@ -231,7 +286,7 @@ async function applySpeechOffline(shop, transaction, text, products) {
     (p) => p.product.trim().split(/\s+/).length <= MAX_OFFLINE_PRODUCT_WORDS
   );
   if (parsed.length === 0) {
-    return { transaction, newItems: [], changes: [], filledPriceCount: 0, ignored: true };
+    return { transaction, newItems: [], changes: [], filledPriceCount: 0, ignored: true, message: "" };
   }
   autoFillPrices(parsed, products);
   const { fills, additions } = matchPriceFill(transaction ? transaction.items : [], parsed);
@@ -251,6 +306,8 @@ async function applySpeechOffline(shop, transaction, text, products) {
     changes: newItems.map((i) => ({ op: "add", product_name: i.product_name, quantity: i.quantity, price: i.price })),
     filledPriceCount: fills.length,
     ignored: false,
+    clarify: false,
+    message: "",
   };
 }
 
@@ -304,6 +361,10 @@ router.post("/parse-item", shopGate, ...textLimits, async (req, res) => {
     // A price the shopkeeper didn't say can come from THIS shop's catalog —
     // this is what removes the "Price?" dead-end for known products.
     const out = await applySpeech(shop, existing, text);
+    if (out.clarify) {
+      // The app needs one more detail; it shows this as the error text.
+      return res.status(422).json({ error: out.message, needs_clarification: true });
+    }
     if (out.ignored) {
       // They pressed the button on purpose, so say so instead of silently doing
       // nothing.
@@ -318,6 +379,7 @@ router.post("/parse-item", shopGate, ...textLimits, async (req, res) => {
       transaction: out.transaction,
       parsed_items: out.newItems,
       changes: out.changes,
+      message: out.message,
       missing_price_count: missingPriceCount,
     });
   } catch (err) {
@@ -532,6 +594,8 @@ router.post("/utterance", shopGate, ...textLimits, async (req, res) => {
     let storedNewItems = [];
     let filledPriceCount = 0;
     let changes = [];
+    let message = "";
+    let needsClarification = false;
     let parseError = null;
 
     // Most of what a live mic hears is not a sale — "haan", "theek hai", the
@@ -540,13 +604,19 @@ router.post("/utterance", shopGate, ...textLimits, async (req, res) => {
     // they don't get one.
     // A correction can have no digit in it ("saree hata do"), so once there is a
     // bill, edit words open the gate too.
-    if (hasItemContent(rest) || (transaction && hasEditCue(rest))) {
+    if (
+      hasItemContent(rest) ||
+      (transaction && hasEditCue(rest)) ||
+      (rest.trim() && awaitingAnswer(shop, transaction))
+    ) {
       try {
         const out = await applySpeech(shop, transaction, rest);
         transaction = out.transaction;
         storedNewItems = out.newItems;
         filledPriceCount = out.filledPriceCount;
         changes = out.changes;
+        message = out.message || "";
+        needsClarification = Boolean(out.clarify);
       } catch (err) {
         // Not fatal, and this matters: "...haan theek hai, number 987..." has a
         // phone number in it and junk where the items should be. Failing the
@@ -564,6 +634,9 @@ router.post("/utterance", shopGate, ...textLimits, async (req, res) => {
       parsed_items: storedNewItems,
       // What this sentence did to the bill: add / update / remove per line.
       changes,
+      // One human sentence: what was done, or the one question to answer.
+      message,
+      needs_clarification: needsClarification,
       filled_price_count: filledPriceCount,
       missing_price_count: missingPriceCount,
       detected_phone: phone,

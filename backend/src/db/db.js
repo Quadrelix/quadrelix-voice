@@ -304,7 +304,12 @@ const pgImpl = {
       [transaction_id, JSON.stringify(items), JSON.stringify(expected), total]
     );
     if (!rows.length) {
-      await explainNoMatch(transaction_id, "Transaction not found");
+      // Three different reasons for "no row": explainNoMatch always throws, so it
+      // cannot be used here, or a stale edit would be reported as "not found"
+      // and the caller would never retry it against the fresh bill.
+      const current = await query("SELECT finalized_at FROM transactions WHERE transaction_id=$1", [transaction_id]);
+      if (!current.length) throw new Error("Transaction not found");
+      if (current[0].finalized_at) throw new BillFrozenError();
       throw itemsChangedError();
     }
     return shapeTransaction(rows[0]);

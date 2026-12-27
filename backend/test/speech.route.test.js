@@ -21,9 +21,11 @@ delete process.env.ALLOW_LEGACY_SHOP;
 const parser = require("../src/services/parser");
 let script = new Map();
 let modelDown = false;
-test.mock.method(parser, "interpretUtterance", async (text) => {
+const seenContext = [];
+test.mock.method(parser, "interpretUtterance", async (text, _items, context) => {
   if (modelDown) return null;
   if (!script.has(text)) throw new Error(`unscripted sentence: ${text}`);
+  seenContext.push({ text, context });
   return script.get(text);
 });
 
@@ -57,8 +59,9 @@ async function post(route, body) {
   return { status: res.status, body: json };
 }
 
-const sale = (actions) => ({ isSaleTalk: true, actions });
-const chatter = { isSaleTalk: false, actions: [] };
+const sale = (actions, reply = "") => ({ isSaleTalk: true, actions, reply, clarify: false });
+const chatter = { isSaleTalk: false, actions: [], reply: "", clarify: false };
+const ask = (reply) => ({ isSaleTalk: true, actions: [], reply, clarify: true });
 
 test("a sentence adds, a repeat corrects, chatter changes nothing, 'hata do' removes", async () => {
   modelDown = false;
@@ -94,6 +97,47 @@ test("a sentence adds, a repeat corrects, chatter changes nothing, 'hata do' rem
   r = await post("/api/utterance", { text: "pant hata do", transaction_id: id });
   assert.deepEqual(r.body.transaction.items.map((i) => i.product_name), ["Saree"]);
   assert.equal(r.body.transaction.total_amount, 300);
+});
+
+test("the app answers in one sentence, and a question changes nothing until answered", async () => {
+  modelDown = false;
+  seenContext.length = 0;
+  script = new Map([
+    ["1 saree 100 rupaye", sale([{ op: "add", product: "Saree", quantity: 1, unit: null, price: 100 }], "Saree 1, 100 rupaye.")],
+    ["rate badal do 2 hazaar", ask("Kis item ka rate 2000 karun?")],
+    ["saree ka", sale([{ op: "update", index: 0, quantity: null, price: 2000 }], "Saree ka rate 2000 kar diya.")],
+  ]);
+
+  let r = await post("/api/utterance", { text: "1 saree 100 rupaye" });
+  const id = r.body.transaction.transaction_id;
+  // The confirmation is built from what happened, not from the model's own words
+  // ("Saree 1, 100 rupaye." in the script is ignored).
+  assert.equal(r.body.message, "Saree 1 x ₹100 jod diya");
+  assert.equal(r.body.needs_clarification, false);
+
+  r = await post("/api/utterance", { text: "rate badal do 2 hazaar", transaction_id: id });
+  assert.equal(r.body.needs_clarification, true);
+  assert.equal(r.body.message, "Kis item ka rate 2000 karun?");
+  assert.equal(r.body.transaction.items[0].price, 100, "nothing changes until the question is answered");
+
+  r = await post("/api/utterance", { text: "saree ka", transaction_id: id });
+  assert.equal(r.body.transaction.items[0].price, 2000);
+  assert.equal(r.body.message, "Saree: 1 x ₹2000");
+
+  // The answer is read with the question in front of it.
+  const answer = seenContext.find((c) => c.text === "saree ka");
+  assert.ok(answer.context.recent.some((l) => l.includes("app asked: Kis item ka rate 2000 karun?")));
+  assert.ok(answer.context.recent.includes("1 saree 100 rupaye"));
+});
+
+test("the model is told this shop's product names", async () => {
+  modelDown = false;
+  seenContext.length = 0;
+  await db.upsertProduct(shop.shop_id, { name: "Banarasi Saree", selling_price: 900, stock_qty: 5 });
+  script = new Map([["2 banarasi", chatter]]);
+  await post("/api/utterance", { text: "2 banarasi" });
+  const seen = seenContext.find((c) => c.text === "2 banarasi");
+  assert.ok(seen.context.catalog.includes("Banarasi Saree"));
 });
 
 test("/parse-item tells the shopkeeper when nothing in the sentence was a sale", async () => {

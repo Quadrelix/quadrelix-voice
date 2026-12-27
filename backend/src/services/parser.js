@@ -499,6 +499,16 @@ const ACTIONS_SCHEMA = {
       description:
         "false when the speech has nothing to do with billing: greetings, chatting with the customer, 'haan', 'theek hai', 'ek minute', questions, or anything that does not add, change or remove a bill line.",
     },
+    reply: {
+      type: "string",
+      description:
+        "ONE short Hinglish sentence telling the shopkeeper what you did, like a person would: 'Saree 3 kar diya, 100 rupaye each.' When needs_clarification is true, this is the ONE short question instead. Empty when is_sale_talk is false.",
+    },
+    needs_clarification: {
+      type: "boolean",
+      description:
+        "true only when you genuinely cannot tell what was meant and acting would risk a wrong bill. Then give no actions and put one short question in reply.",
+    },
     actions: {
       type: "array",
       description: "What to do to the bill, in the order spoken. Empty when is_sale_talk is false.",
@@ -550,12 +560,20 @@ function describeBill(items) {
     .join("\n");
 }
 
-function buildBillPrompt(text, items) {
-  return `You are the ears of a billing app in an Indian shop (kapda, kirana, wholesale). The shopkeeper keeps talking while billing. Decide what, if anything, in their latest speech should change the bill. Speech may be Hindi, English or Hinglish, may be long (2-3 sentences), and may mix billing with chatter.
+function buildBillPrompt(text, items, context = {}) {
+  const recent = (context.recent || []).slice(-3);
+  const catalog = (context.catalog || []).slice(0, 60);
+  const earlier = recent.length
+    ? `\nWHAT THE SHOPKEEPER SAID EARLIER ON THIS BILL (oldest first; use it to understand "wo wala", "usko", "wahi"):\n${recent.map((r) => `  - "${r}"`).join("\n")}\nIf the LAST line above ends with [app asked: ...], then LATEST SPEECH is the shopkeeper's ANSWER to that question: combine the two and act on it (e.g. asked which item for "rate 500", answer "kurta ka" means kurta's rate becomes 500).\n`
+    : "";
+  const known = catalog.length
+    ? `\nTHIS SHOP'S PRODUCTS (when a spoken word clearly means one of these, use this exact spelling): ${catalog.join(", ")}\n`
+    : "";
+  return `You are the ears of a billing app in an Indian shop (kapda, kirana, wholesale). The shopkeeper keeps talking while billing. Decide what, if anything, in their latest speech should change the bill, the way a sensible human assistant standing at the counter would. Speech may be Hindi, English or Hinglish, may be long (2-3 sentences), and may mix billing with chatter. It comes from speech-to-text, so words are sometimes misheard.
 
 CURRENT BILL (line numbers start at 0):
 ${describeBill(items)}
-
+${earlier}${known}
 LATEST SPEECH: "${text}"
 
 Decide:
@@ -570,7 +588,11 @@ Decide:
 7. A price spoken alone for a product on the bill ("saree 120", "saree ka rate 120 kar do") -> update that line with only the price.
 8. Price is always PER UNIT, never a lot total: "5 shirt 500 rupaye" = quantity 5, price 500 (each). Money named with no count ("Rs 2 ki mirch") = quantity 1, price 2.
 9. If no price was spoken, omit price. Never guess or copy another item's price. A price belongs to the item it was spoken next to. When items are listed and only ONE price is said at the very end, it belongs ONLY to the last item: "2 saree aur 3 pant 100 rupaye" -> saree has no price, pant is 100. But when each item has its own price, keep each: "2 saree 100 rupaye aur 3 pant 200 rupaye" -> saree 100, pant 200. A wrong price printed on a customer's bill is worse than a missing one, because a missing one gets asked for.
-10. Report quantity as the final total for the line, not a difference. Ignore any line you are not changing.`;
+10. Report quantity as the final total for the line, not a difference. Ignore any line you are not changing.
+11. Speech-to-text mishears. If a word sounds like a line already on the bill or a product of this shop, use that. Hindi, Devanagari and English forms of one product are the same product (साड़ी / sari / saree).
+12. Fill reply with ONE short, natural Hinglish sentence saying what you did, e.g. "Saree 3 kar diya, 100 rupaye each." or "Pant hata diya." No reply when it was chatter.
+13. If you genuinely cannot tell what was meant (two lines could match, it is unclear whether a number is a count or a price, "wo wala" with nothing to refer to), set needs_clarification=true, give NO actions, and make reply ONE short question, e.g. "Saree ka rate 100 hai ya 200?". Do not ask when the meaning is reasonably clear: act instead.
+14. Chatter means the shopkeeper was NOT trying to change the bill. If they clearly were trying to change something ("rate badal do 500 kar do", "usko hata do", "kam kar do") but you cannot tell which line, that is NOT chatter: ask which one. Staying silent would leave them thinking it worked. Also treat a short reply right after your own question as the answer to it.`;
 }
 
 // Pure and exported so the reply handling is testable without a key. Anything
@@ -585,7 +607,14 @@ function actionsFromLLMJson(raw, lineCount) {
     throw new Error("LLM did not return valid JSON");
   }
   if (parsed.is_sale_talk === false || !Array.isArray(parsed.actions)) {
-    return { isSaleTalk: false, actions: [] };
+    return { isSaleTalk: false, actions: [], reply: "", clarify: false };
+  }
+
+  const reply = typeof parsed.reply === "string" ? parsed.reply.trim().slice(0, 160) : "";
+  // A question with nothing to do yet. Acting on a half-understood sentence is
+  // exactly what a wrong receipt is made of.
+  if (parsed.needs_clarification === true && reply) {
+    return { isSaleTalk: true, actions: [], reply, clarify: true };
   }
 
   const touched = new Set();
@@ -632,17 +661,27 @@ function actionsFromLLMJson(raw, lineCount) {
       });
     }
   }
-  return { isSaleTalk: true, actions };
+  return { isSaleTalk: true, actions, reply: actions.length ? reply : "", clarify: false };
 }
 
-async function interpretWithLLM(text, items) {
+function thinkingLevel() {
+  const level = (process.env.GEMINI_THINKING_LEVEL || "medium").toLowerCase();
+  return level === "off" || level === "none" ? null : level;
+}
+
+async function interpretWithLLM(text, items, context) {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw new Error("GEMINI_API_KEY not set");
   const ai = new GoogleGenAI({ apiKey });
   const interaction = await ai.interactions.create({
     model: process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL,
-    input: buildBillPrompt(text, items),
+    input: buildBillPrompt(text, items, context),
     response_format: { type: "text", mime_type: "application/json", schema: ACTIONS_SCHEMA },
+    // A little reasoning makes "which line did they mean" and "was that a
+    // question I should ask" noticeably steadier: measured 12/12 vs 10/12 on the
+    // ambiguous cases for ~0.7 s more (about 4.8 s vs 4.0 s). Set
+    // GEMINI_THINKING_LEVEL=off to go back to none, or minimal/low/high to try.
+    ...(thinkingLevel() ? { generation_config: { thinking_level: thinkingLevel() } } : {}),
   });
   return actionsFromLLMJson(interaction.output_text, items.length);
 }
@@ -656,17 +695,20 @@ async function interpretWithLLM(text, items) {
  * "this is chatter" is a real answer, and must not be second-guessed by a regex
  * that turns every sentence into a product.
  */
-async function interpretUtterance(text, billItems) {
+async function interpretUtterance(text, billItems, context = {}) {
   if (!process.env.GEMINI_API_KEY) return null;
   let timer;
   const deadline = new Promise((_, reject) => {
     timer = setTimeout(
       () => reject(new Error("Gemini timed out")),
-      Number(process.env.GEMINI_TIMEOUT_MS) || 8000
+      // Longer than the plain parser's 8 s: this one reasons a little, and the
+      // first call after idle can be slow. Falling back too early hands the
+      // sentence to the offline parser, which cannot tell chatter from a sale.
+      Number(process.env.GEMINI_TIMEOUT_MS) || 12000
     );
   });
   try {
-    return await Promise.race([interpretWithLLM(text, billItems || []), deadline]);
+    return await Promise.race([interpretWithLLM(text, billItems || [], context), deadline]);
   } catch (err) {
     console.warn("LLM interpret failed, using offline parser:", err.message);
     return null;

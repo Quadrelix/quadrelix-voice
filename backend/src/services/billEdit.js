@@ -65,6 +65,24 @@ function applyActions(items, actions, toStored) {
   };
 }
 
+const money = (n) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100));
+
+/**
+ * One Hinglish sentence saying what actually happened to the bill, built from
+ * the applied changes and nothing else. The model's own wording is deliberately
+ * not used for this: a confirmation that disagrees with the bill ("Kurta 2 kar
+ * diya" when it now says 1) is worse than none.
+ */
+function describeChanges(changes) {
+  const parts = (changes || []).map((c) => {
+    const priced = c.price != null ? ` x ₹${money(c.price)}` : "";
+    if (c.op === "remove") return `${c.product_name} hata diya`;
+    if (c.op === "update") return `${c.product_name}: ${money(c.quantity)}${priced}`;
+    return `${c.product_name} ${money(c.quantity)}${priced} jod diya`;
+  });
+  return parts.join(", ");
+}
+
 // Words that can change a bill without containing a single digit ("saree hata
 // do"). The hands-free gate normally wants a number, so these are let through.
 const EDIT_CUE = /(hata|hatao|nikal|cancel|remove|delete|mat likh|galat|sorry|badal|हटा|निकाल|गलत|बदल)/i;
@@ -73,4 +91,4 @@ function hasEditCue(text) {
   return typeof text === "string" && EDIT_CUE.test(text);
 }
 
-module.exports = { applyActions, hasEditCue };
+module.exports = { applyActions, hasEditCue, describeChanges };

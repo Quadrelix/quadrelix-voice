@@ -29,7 +29,45 @@ const bill = () => [
 
 test("chatter is ignored, not turned into a product", () => {
   const out = actionsFromLLMJson(JSON.stringify({ is_sale_talk: false, actions: [] }), 2);
-  assert.deepStrictEqual(out, { isSaleTalk: false, actions: [] });
+  assert.deepStrictEqual(out, { isSaleTalk: false, actions: [], reply: "", clarify: false });
+});
+
+test("when the model is unsure it asks one question and changes nothing", () => {
+  const raw = JSON.stringify({
+    is_sale_talk: true,
+    needs_clarification: true,
+    reply: "Saree ka rate 100 hai ya 200?",
+    actions: [{ op: "update", index: 0, price: 100 }], // must not be applied
+  });
+  const out = actionsFromLLMJson(raw, 2);
+  assert.strictEqual(out.clarify, true);
+  assert.deepStrictEqual(out.actions, []);
+  assert.strictEqual(out.reply, "Saree ka rate 100 hai ya 200?");
+});
+
+test("a clarification with no question to ask is not trusted", () => {
+  const raw = JSON.stringify({
+    is_sale_talk: true,
+    needs_clarification: true,
+    reply: "",
+    actions: [{ op: "add", product: "Saree", quantity: 1 }],
+  });
+  const out = actionsFromLLMJson(raw, 0);
+  assert.strictEqual(out.clarify, false);
+  assert.strictEqual(out.actions.length, 1);
+});
+
+test("the spoken confirmation comes through, and only when something was done", () => {
+  const done = actionsFromLLMJson(
+    JSON.stringify({ is_sale_talk: true, reply: "Saree 3 kar diya.", actions: [{ op: "update", index: 0, quantity: 3 }] }),
+    2
+  );
+  assert.strictEqual(done.reply, "Saree 3 kar diya.");
+  const nothing = actionsFromLLMJson(
+    JSON.stringify({ is_sale_talk: true, reply: "Theek hai", actions: [{ op: "update", index: 9, quantity: 3 }] }),
+    2
+  );
+  assert.strictEqual(nothing.reply, "", "no reply claiming a change that was dropped");
 });
 
 test("an update needs a real line; a made-up line number is dropped", () => {
@@ -135,6 +173,20 @@ test("the stored bill is not mutated in place", () => {
   const before = bill();
   applyActions(before, [{ op: "update", index: 0, quantity: 99, price: null }], toStored);
   assert.strictEqual(before[0].quantity, 2);
+});
+
+// --- describeChanges -------------------------------------------------------
+
+test("the confirmation says what happened to the bill, line by line", () => {
+  const { describeChanges } = require("../src/services/billEdit");
+  const said = describeChanges([
+    { op: "add", product_name: "Dupatta", quantity: 1, price: 50 },
+    { op: "update", product_name: "Saree", quantity: 3, price: 100 },
+    { op: "remove", product_name: "Pant" },
+    { op: "add", product_name: "Aam", quantity: 2, price: null },
+  ]);
+  assert.strictEqual(said, "Dupatta 1 x ₹50 jod diya, Saree: 3 x ₹100, Pant hata diya, Aam 2 jod diya");
+  assert.strictEqual(describeChanges([]), "");
 });
 
 // --- hasEditCue ------------------------------------------------------------
