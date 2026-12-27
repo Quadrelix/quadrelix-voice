@@ -483,6 +483,240 @@ function itemsFromLLMJson(raw) {
   });
 }
 
+// --- Bill-aware interpretation ----------------------------------------------
+//
+// parseSaleItems above sees ONE sentence with no memory, so "3 saree 100 rupaye"
+// said after "2 saree 100 rupaye" can only ever be a second line, and any chatter
+// that reaches it gets turned into a product. interpretUtterance is shown the bill
+// as it stands and answers with what to DO to it: add a line, change one, remove
+// one, or nothing at all because the shopkeeper was just talking.
+
+const ACTIONS_SCHEMA = {
+  type: "object",
+  properties: {
+    is_sale_talk: {
+      type: "boolean",
+      description:
+        "false when the speech has nothing to do with billing: greetings, chatting with the customer, 'haan', 'theek hai', 'ek minute', questions, or anything that does not add, change or remove a bill line.",
+    },
+    reply: {
+      type: "string",
+      description:
+        "ONE short Hinglish sentence telling the shopkeeper what you did, like a person would: 'Saree 3 kar diya, 100 rupaye each.' When needs_clarification is true, this is the ONE short question instead. Empty when is_sale_talk is false.",
+    },
+    needs_clarification: {
+      type: "boolean",
+      description:
+        "true only when you genuinely cannot tell what was meant and acting would risk a wrong bill. Then give no actions and put one short question in reply.",
+    },
+    actions: {
+      type: "array",
+      description: "What to do to the bill, in the order spoken. Empty when is_sale_talk is false.",
+      items: {
+        type: "object",
+        properties: {
+          op: {
+            type: "string",
+            enum: ["add", "update", "remove"],
+            description:
+              "add = a product that is not on the bill yet. update = change the quantity and/or price of a line already on the bill. remove = take a line off the bill.",
+          },
+          index: {
+            type: "integer",
+            description: "Line number from the bill shown above. Required for update and remove, omit for add.",
+          },
+          quantity: {
+            type: "number",
+            description:
+              "The NEW total quantity for this line (not the difference). Use 1 when the shopkeeper named an amount of money instead of a count. Omit on update when only the price changed.",
+          },
+          unit: { type: "string", enum: CANONICAL_UNITS, description: "Unit if one was spoken, else omit." },
+          brand: { type: "string", description: "Brand name if one was spoken, else omit." },
+          product: {
+            type: "string",
+            description:
+              "Product name WITHOUT brand, unit, digits or postpositions. Needed for add, omit for update and remove.",
+          },
+          price: {
+            type: "number",
+            description: "NEW price PER UNIT in INR, never a line total. Omit if no price was spoken.",
+          },
+        },
+        required: ["op"],
+      },
+    },
+  },
+  required: ["is_sale_talk", "actions"],
+};
+
+function describeBill(items) {
+  if (!items.length) return "(empty - nothing on the bill yet)";
+  return items
+    .map((it, i) => {
+      const unit = it.unit ? ` ${it.unit}` : "";
+      const price = it.price == null ? "NO PRICE YET" : `Rs ${it.price} each`;
+      return `  ${i}: ${it.quantity}${unit} x ${it.product_name} - ${price}`;
+    })
+    .join("\n");
+}
+
+function buildBillPrompt(text, items, context = {}) {
+  const recent = (context.recent || []).slice(-3);
+  const catalog = (context.catalog || []).slice(0, 60);
+  const earlier = recent.length
+    ? `\nWHAT THE SHOPKEEPER SAID EARLIER ON THIS BILL (oldest first; use it to understand "wo wala", "usko", "wahi"):\n${recent.map((r) => `  - "${r}"`).join("\n")}\nIf the LAST line above ends with [app asked: ...], then LATEST SPEECH is the shopkeeper's ANSWER to that question: combine the two and act on it (e.g. asked which item for "rate 500", answer "kurta ka" means kurta's rate becomes 500).\n`
+    : "";
+  const known = catalog.length
+    ? `\nTHIS SHOP'S PRODUCTS (when a spoken word clearly means one of these, use this exact spelling): ${catalog.join(", ")}\n`
+    : "";
+  return `You are the ears of a billing app in an Indian shop (kapda, kirana, wholesale). The shopkeeper keeps talking while billing. Decide what, if anything, in their latest speech should change the bill, the way a sensible human assistant standing at the counter would. Speech may be Hindi, English or Hinglish, may be long (2-3 sentences), and may mix billing with chatter. It comes from speech-to-text, so words are sometimes misheard.
+
+CURRENT BILL (line numbers start at 0):
+${describeBill(items)}
+${earlier}${known}
+LATEST SPEECH: "${text}"
+
+Decide:
+1. If nothing in it adds, changes or removes a bill line (greetings, "haan", "theek hai", "ek minute", talking to the customer, questions like "kitna hua"), return is_sale_talk=false and no actions. NEVER turn chatter into a product. Do not use a whole sentence as a product name.
+2. In a long sentence, pull out ONLY the items actually being sold. Ignore filler like "dekho bhaiya", "le lo", "rakh do", "daal do", "aur haan".
+3. A product not on the bill -> op "add".
+4. A product already on the bill that is said again with a quantity and/or price is a CORRECTION, not a second line -> op "update" on that line, with the new quantity and/or price. Example: bill has "2 saree Rs 100" and they say "3 saree 100 rupaye" -> update line, quantity 3.
+   - If they clearly mean MORE of it ("aur 2 saree", "2 aur", "ek aur", "2 more"), update with quantity = existing quantity + the new amount.
+   - If it is clearly a different variety (other colour, size, fabric, brand: "red saree" vs "blue saree"), it is a different product -> add.
+5. Cues like "nahi", "galat", "sorry", "kar do", "badal do", "instead" mean the previous value was wrong -> update the line they mean. "nahi nahi saree teen nahi paanch kar do" -> update the saree line to quantity 5.
+6. "hata do", "nikal do", "cancel", "remove", "delete", "mat likho" -> op "remove" on that line.
+7. A price spoken alone for a product on the bill ("saree 120", "saree ka rate 120 kar do") -> update that line with only the price.
+8. Price is always PER UNIT, never a lot total: "5 shirt 500 rupaye" = quantity 5, price 500 (each). Money named with no count ("Rs 2 ki mirch") = quantity 1, price 2.
+9. If no price was spoken, omit price. Never guess or copy another item's price. A price belongs to the item it was spoken next to. When items are listed and only ONE price is said at the very end, it belongs ONLY to the last item: "2 saree aur 3 pant 100 rupaye" -> saree has no price, pant is 100. But when each item has its own price, keep each: "2 saree 100 rupaye aur 3 pant 200 rupaye" -> saree 100, pant 200. A wrong price printed on a customer's bill is worse than a missing one, because a missing one gets asked for.
+10. Report quantity as the final total for the line, not a difference. Ignore any line you are not changing.
+11. Speech-to-text mishears. If a word sounds like a line already on the bill or a product of this shop, use that. Hindi, Devanagari and English forms of one product are the same product (साड़ी / sari / saree).
+12. Fill reply with ONE short, natural Hinglish sentence saying what you did, e.g. "Saree 3 kar diya, 100 rupaye each." or "Pant hata diya." No reply when it was chatter.
+13. If you genuinely cannot tell what was meant (two lines could match, it is unclear whether a number is a count or a price, "wo wala" with nothing to refer to), set needs_clarification=true, give NO actions, and make reply ONE short question, e.g. "Saree ka rate 100 hai ya 200?". Do not ask when the meaning is reasonably clear: act instead.
+14. Chatter means the shopkeeper was NOT trying to change the bill. If they clearly were trying to change something ("rate badal do 500 kar do", "usko hata do", "kam kar do") but you cannot tell which line, that is NOT chatter: ask which one. Staying silent would leave them thinking it worked. Also treat a short reply right after your own question as the answer to it.`;
+}
+
+// Pure and exported so the reply handling is testable without a key. Anything
+// that does not fit the bill is dropped rather than thrown: one bad action must
+// not cost the shopkeeper the good ones said in the same breath.
+function actionsFromLLMJson(raw, lineCount) {
+  if (!raw || !raw.trim()) throw new Error("LLM returned an empty response");
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error("LLM did not return valid JSON");
+  }
+  if (parsed.is_sale_talk === false || !Array.isArray(parsed.actions)) {
+    return { isSaleTalk: false, actions: [], reply: "", clarify: false };
+  }
+
+  const reply = typeof parsed.reply === "string" ? parsed.reply.trim().slice(0, 160) : "";
+  // A question with nothing to do yet. Acting on a half-understood sentence is
+  // exactly what a wrong receipt is made of.
+  if (parsed.needs_clarification === true && reply) {
+    return { isSaleTalk: true, actions: [], reply, clarify: true };
+  }
+
+  const touched = new Set();
+  const actions = [];
+  for (const a of parsed.actions) {
+    if (!a || !["add", "update", "remove"].includes(a.op)) continue;
+
+    const quantityGiven = a.quantity !== undefined && a.quantity !== null && a.quantity !== "";
+    const quantity = quantityGiven ? Number(a.quantity) : null;
+    if (quantityGiven && (!Number.isFinite(quantity) || quantity <= 0)) continue;
+
+    const priceGiven = a.price !== undefined && a.price !== null && a.price !== "";
+    const price = priceGiven ? Number(a.price) : null;
+    if (priceGiven && (!Number.isFinite(price) || price < 0)) continue;
+
+    if (a.op === "add") {
+      const brand = typeof a.brand === "string" ? a.brand.trim() : "";
+      const bare = typeof a.product === "string" ? a.product.trim() : "";
+      if (!bare) continue;
+      actions.push({
+        op: "add",
+        quantity: quantity ?? 1,
+        unit: normalizeUnit(a.unit),
+        product: brand ? `${brand} ${bare}` : bare,
+        price,
+      });
+      continue;
+    }
+
+    // update / remove must point at a real line, once.
+    if (!Number.isInteger(a.index) || a.index < 0 || a.index >= lineCount) continue;
+    if (touched.has(a.index)) continue;
+    touched.add(a.index);
+
+    if (a.op === "remove") {
+      actions.push({ op: "remove", index: a.index });
+    } else if (quantity !== null || price !== null) {
+      actions.push({
+        op: "update",
+        index: a.index,
+        quantity,
+        unit: a.unit ? normalizeUnit(a.unit) : undefined,
+        price,
+      });
+    }
+  }
+  return { isSaleTalk: true, actions, reply: actions.length ? reply : "", clarify: false };
+}
+
+function thinkingLevel() {
+  const level = (process.env.GEMINI_THINKING_LEVEL || "medium").toLowerCase();
+  return level === "off" || level === "none" ? null : level;
+}
+
+async function interpretWithLLM(text, items, context) {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) throw new Error("GEMINI_API_KEY not set");
+  const ai = new GoogleGenAI({ apiKey });
+  const interaction = await ai.interactions.create({
+    model: process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL,
+    input: buildBillPrompt(text, items, context),
+    response_format: { type: "text", mime_type: "application/json", schema: ACTIONS_SCHEMA },
+    // A little reasoning makes "which line did they mean" and "was that a
+    // question I should ask" noticeably steadier: measured 12/12 vs 10/12 on the
+    // ambiguous cases for ~0.7 s more (about 4.8 s vs 4.0 s). Set
+    // GEMINI_THINKING_LEVEL=off to go back to none, or minimal/low/high to try.
+    ...(thinkingLevel() ? { generation_config: { thinking_level: thinkingLevel() } } : {}),
+  });
+  return actionsFromLLMJson(interaction.output_text, items.length);
+}
+
+/**
+ * interpretUtterance(text, billItems) -> { isSaleTalk, actions } | null
+ *
+ * `billItems` is the stored shape (product_name, quantity, unit, price). Returns
+ * null when the model could not be asked or did not answer in time. That is the
+ * ONLY case the caller may fall back to the offline parser. A model that answers
+ * "this is chatter" is a real answer, and must not be second-guessed by a regex
+ * that turns every sentence into a product.
+ */
+async function interpretUtterance(text, billItems, context = {}) {
+  if (!process.env.GEMINI_API_KEY) return null;
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error("Gemini timed out")),
+      // Longer than the plain parser's 8 s: this one reasons a little, and the
+      // first call after idle can be slow. Falling back too early hands the
+      // sentence to the offline parser, which cannot tell chatter from a sale.
+      Number(process.env.GEMINI_TIMEOUT_MS) || 12000
+    );
+  });
+  try {
+    return await Promise.race([interpretWithLLM(text, billItems || [], context), deadline]);
+  } catch (err) {
+    console.warn("LLM interpret failed, using offline parser:", err.message);
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function parseWithLLM(text) {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw new Error("GEMINI_API_KEY not set");
@@ -529,4 +763,11 @@ async function parseSaleItems(text) {
   return parseWithRegex(text);
 }
 
-module.exports = { parseSaleItems, parseWithRegex, parseWithLLM, itemsFromLLMJson };
+module.exports = {
+  parseSaleItems,
+  parseWithRegex,
+  parseWithLLM,
+  itemsFromLLMJson,
+  interpretUtterance,
+  actionsFromLLMJson,
+};
