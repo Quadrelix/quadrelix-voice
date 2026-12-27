@@ -47,6 +47,15 @@ test("enforce: a stranger is blocked", () => {
   assert.strictEqual(d.reason, "not_speaker");
 });
 
+test("enforce: a shop that has not enrolled a voice is NOT blocked — anyone can bill", () => {
+  const NOT_ENROLLED = { is_speaker: false, score: 0, reason: "not_enrolled" };
+  const d = decide({ mode: "enforce", result: NOT_ENROLLED });
+  assert.strictEqual(d.allow, true);
+  assert.strictEqual(d.verified, false);
+  assert.strictEqual(d.reason, "not_enrolled");
+  assert.strictEqual(d.lockState, "off");
+});
+
 test("enforce: a too-short clip is blocked with its own reason", () => {
   const d = decide({ mode: "enforce", result: TOO_SHORT });
   assert.strictEqual(d.allow, false);

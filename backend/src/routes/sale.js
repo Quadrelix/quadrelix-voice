@@ -1113,8 +1113,8 @@ async function runVoiceGate(audioPath, shopId) {
   try {
     result = await voice.verifySpeaker(audioPath, shopId);
     if (result.status === "not_enrolled") {
-      // No profile yet: shadow mode must not block a shop that hasn't enrolled;
-      // enforce mode treats it as "not the owner".
+      // No profile yet: neither shadow nor enforce blocks a shop that hasn't
+      // enrolled -- decide() lets everyone bill until the owner sets the lock.
       result = { is_speaker: false, score: 0, reason: "not_enrolled" };
     }
   } catch (e) {
