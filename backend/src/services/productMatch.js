@@ -89,4 +89,41 @@ function autoFillPrices(parsedItems, products) {
   return filled;
 }
 
-module.exports = { findCatalogMatch, autoFillPrices, normalize };
+/**
+ * linkToCatalog(addActions, products) -> filledCount
+ *
+ * For lines the model just decided to ADD. When it names a catalog product
+ * (`catalogName`: "sari" heard, "Saree" in the catalog), that choice is trusted
+ * ONLY if the name is an exact entry in this shop's catalog and unambiguous.
+ * Then the line takes the catalog's name, product_id (so stock goes down when
+ * the bill is sent) and cost snapshot. The model can therefore pick between
+ * existing products but can never invent a link.
+ *
+ * Everything else falls back to the conservative word matcher above.
+ */
+function linkToCatalog(addActions, products) {
+  const list = Array.isArray(products) ? products : [];
+  const rest = [];
+  let filled = 0;
+
+  for (const action of addActions || []) {
+    const wanted = action.catalogName ? normalize(action.catalogName) : "";
+    const hits = wanted ? list.filter((p) => normalize(p.name) === wanted) : [];
+    if (hits.length !== 1) {
+      rest.push(action);
+      continue;
+    }
+    const match = hits[0];
+    action.product = match.name;
+    action.product_id = match.product_id;
+    action.purchase_price = match.purchase_price ?? null;
+    if (action.price == null && match.selling_price != null) {
+      action.price = match.selling_price;
+      filled++;
+    }
+  }
+
+  return filled + autoFillPrices(rest, list);
+}
+
+module.exports = { findCatalogMatch, autoFillPrices, linkToCatalog, normalize };

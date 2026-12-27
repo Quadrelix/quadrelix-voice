@@ -140,6 +140,50 @@ test("the model is told this shop's product names", async () => {
   assert.ok(seen.context.catalog.includes("Banarasi Saree"));
 });
 
+test("'sari' is the catalog's 'Cotton Kurta': stock goes down when the bill is sent, and overselling is flagged", async () => {
+  modelDown = false;
+  const product = await db.upsertProduct(shop.shop_id, {
+    name: "Cotton Kurta", selling_price: 300, purchase_price: 200, stock_qty: 5,
+  });
+  script = new Map([
+    ["do kurte", sale([{ op: "add", product: "kurte", catalogName: "Cotton Kurta", quantity: 2, unit: null, price: null }])],
+    ["nau kurte", sale([{ op: "update", index: 0, quantity: 9, price: null }])],
+    ["teen kurte", sale([{ op: "update", index: 0, quantity: 3, price: null }])],
+  ]);
+
+  let r = await post("/api/utterance", { text: "do kurte" });
+  const id = r.body.transaction.transaction_id;
+  const line = r.body.transaction.items[0];
+  assert.equal(line.product_name, "Cotton Kurta", "the bill carries the catalog spelling");
+  assert.equal(line.product_id, product.product_id);
+  assert.equal(line.price, 300, "price comes from the catalog");
+
+  r = await post("/api/utterance", { text: "nau kurte", transaction_id: id });
+  assert.match(r.body.message, /stock mein sirf 5 hain/);
+  assert.equal(r.body.transaction.items[0].quantity, 9, "overselling is flagged, not blocked");
+
+  r = await post("/api/utterance", { text: "teen kurte", transaction_id: id });
+  assert.doesNotMatch(r.body.message, /stock mein sirf/);
+
+  const before = (await db.listProducts(shop.shop_id)).find((p) => p.product_id === product.product_id);
+  assert.equal(before.stock_qty, 5, "nothing leaves stock until the bill is sent");
+  r = await post("/api/finalize", { transaction_id: id, phone: "9876543210" });
+  assert.equal(r.status, 200);
+  const after = (await db.listProducts(shop.shop_id)).find((p) => p.product_id === product.product_id);
+  assert.equal(after.stock_qty, 2, "5 in stock - 3 sold");
+});
+
+test("a catalog name the model invents does not tie a line to any stock", async () => {
+  modelDown = false;
+  script = new Map([
+    ["ek lehenga", sale([{ op: "add", product: "lehenga", catalogName: "Silk Lehenga", quantity: 1, unit: null, price: 900 }])],
+  ]);
+  const r = await post("/api/utterance", { text: "ek lehenga" });
+  const line = r.body.transaction.items[0];
+  assert.equal(line.product_name, "lehenga");
+  assert.equal(line.product_id, null);
+});
+
 test("/parse-item tells the shopkeeper when nothing in the sentence was a sale", async () => {
   modelDown = false;
   script = new Map([["kitna hua 2 minute", chatter]]);
