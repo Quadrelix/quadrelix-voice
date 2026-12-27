@@ -3,7 +3,7 @@ name: mobile-ota
 # Publishes the app's JS/UI to phones over the air (EAS Update), so testers do
 # not reinstall the APK for every change.
 #
-# - push to voice-lock-integration touching mobile-app/  -> `preview` channel
+# - push to main touching mobile-app/  -> `preview` channel
 # - manual run (Actions tab -> mobile-ota -> Run workflow) -> any channel
 #
 # Before publishing it runs the same checks as mobile.yml (i18n + bundle
@@ -19,7 +19,7 @@ name: mobile-ota
 
 on:
   push:
-    branches: [voice-lock-integration]
+    branches: [main]
     paths:
       - "mobile-app/**"
   workflow_dispatch:
