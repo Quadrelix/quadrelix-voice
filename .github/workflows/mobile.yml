@@ -2,7 +2,7 @@ name: mobile
 
 # Checks the mobile app on every PR that touches it, so a broken change is
 # caught here instead of on a shopkeeper's phone. A merge to
-# voice-lock-integration ships the app over the air (mobile-ota.yml) with no
+# main ships the app over the air (mobile-ota.yml) with no
 # human in between, so these checks are the last automatic gate.
 #
 #   1. check-i18n  — every string exists in BOTH Hindi and English, and every
