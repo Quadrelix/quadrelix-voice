@@ -68,3 +68,9 @@ UPDATE transactions SET delivery_status = 'sent'
 
 -- Optional text printed at the bottom of every bill (thank-you note, tagline).
 ALTER TABLE shops ADD COLUMN IF NOT EXISTS bill_footer TEXT;
+
+-- Premium plan switch: bills go out on WhatsApp automatically (server-side API)
+-- only for shops with this on. Every other shop gets the free flow, where the
+-- app opens the owner's OWN WhatsApp on the customer's chat. Only the founder
+-- can change it (admin route); the owner's own shop-edit route cannot.
+ALTER TABLE shops ADD COLUMN IF NOT EXISTS auto_whatsapp BOOLEAN NOT NULL DEFAULT false;

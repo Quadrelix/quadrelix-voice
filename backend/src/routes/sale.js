@@ -506,6 +506,20 @@ router.post("/generate-bill", shopGate, async (req, res) => {
 // into 'sent', and a failure never un-does the sale.
 async function deliverBill({ transaction, shop }) {
   const billImagePath = await ensureBillFile(transaction, shop);
+
+  // Automatic WhatsApp costs money per bill, so it is a premium switch. Every
+  // other shop gets the free flow: nothing is sent from the server, the bill is
+  // marked "simulated", and the app opens the owner's own WhatsApp on the
+  // customer's chat. The provider is never even called for them.
+  if (!shop.auto_whatsapp) {
+    const updated = await db.markDelivery(transaction.transaction_id, "simulated");
+    return {
+      transaction: updated,
+      send_result: { status: "simulated", provider: null, reason: "free_plan" },
+      delivery_status: "simulated",
+    };
+  }
+
   try {
     const result = await sendBillOnWhatsApp({
       phone: transaction.customer_phone,
@@ -916,6 +930,8 @@ const publicShop = (shop) => ({
   upi_id: shop.upi_id,
   owner_phone: shop.owner_phone,
   bill_footer: shop.bill_footer ?? null,
+  // Read-only for the owner: lets the app say "automatic WhatsApp is on".
+  auto_whatsapp: shop.auto_whatsapp === true,
 });
 
 router.get("/shop", async (req, res) => {
