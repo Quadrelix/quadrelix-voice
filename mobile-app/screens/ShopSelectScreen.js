@@ -87,7 +87,7 @@ export default function ShopSelectScreen({ onDone }) {
         <View style={s.hero}>
           <Image source={require('../assets/brand/logo.png')} style={s.logo} />
           <Text style={s.brand}>
-            BizMate <Text style={s.brandAi}>AI</Text>
+            Vyas <Text style={s.brandAi}>Voice</Text>
           </Text>
         </View>
 

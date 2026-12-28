@@ -5,13 +5,14 @@ const fs = require("fs");
 const router = express.Router();
 
 const db = require("../db/db");
-const { parseSaleItems } = require("../services/parser");
+const { parseWithRegex, interpretUtterance } = require("../services/parser");
+const { applyActions, hasEditCue, describeChanges } = require("../services/billEdit");
 const { transcribeAudio } = require("../services/transcribe");
 const { generateBillImage } = require("../services/billImage");
 const { sendBillOnWhatsApp } = require("../services/whatsapp");
 const { findPhoneNumber } = require("../services/phoneNumber");
 const { hasItemContent, matchPriceFill } = require("../services/utterance");
-const { autoFillPrices } = require("../services/productMatch");
+const { autoFillPrices, linkToCatalog } = require("../services/productMatch");
 const { dailyReport, toISTDate } = require("../services/report");
 const voice = require("../services/voiceVerify");
 const { rateLimit, concurrency, lockout, clientIp } = require("../middleware/limits");
@@ -169,6 +170,162 @@ function toStoredItem(p) {
   };
 }
 
+// A sentence the offline parser turns into a "product" this long was chatter,
+// not a product. Only matters when the model is unreachable.
+const MAX_OFFLINE_PRODUCT_WORDS = 5;
+
+/**
+ * What a spoken sentence does to the bill. Shared by /parse-item and /utterance
+ * so both behave the same.
+ *
+ * The model is shown the bill as it stands and decides: add a line, change a
+ * quantity or price, remove a line, or do nothing because it was chatter. That
+ * is why "3 saree 100 rupaye" after "2 saree 100 rupaye" corrects the line
+ * instead of adding a second one.
+ *
+ * Only when the model cannot be reached does the offline parser take over. It
+ * cannot tell chatter from a sale, so it is the fallback, never the first try.
+ *
+ * -> { transaction, newItems, changes, filledPriceCount, ignored }
+ */
+// The last few things said on each open bill, so "usko 5 kar do" and the answer
+// to a question the app just asked make sense. Memory only: a restart forgets
+// them, which costs a little context, never a wrong bill. Capped so it cannot
+// grow without bound.
+const recentSpeech = new Map();
+const RECENT_KEEP = 4;
+const RECENT_BILLS = 500;
+
+function pendingKey(shop) {
+  return `pending:${shop.shop_id}`;
+}
+
+function rememberSpeech(key, line) {
+  const lines = (recentSpeech.get(key) || []).concat(line).slice(-RECENT_KEEP);
+  recentSpeech.delete(key);
+  recentSpeech.set(key, lines);
+  if (recentSpeech.size > RECENT_BILLS) recentSpeech.delete(recentSpeech.keys().next().value);
+}
+
+// Selling more than the catalog says is in stock is allowed (the count may just
+// be stale) but must not be silent: stock never goes below 0, so an oversell
+// would otherwise vanish. Only products with a stock count above 0 are checked,
+// because 0 is also what a shop that never tracks stock has.
+function stockWarning(items, products) {
+  const byId = new Map(products.map((p) => [p.product_id, p]));
+  const short = items
+    .filter((i) => i.product_id != null)
+    .map((i) => ({ item: i, product: byId.get(i.product_id) }))
+    .filter(({ item, product }) => product && product.stock_qty > 0 && item.quantity > product.stock_qty)
+    .map(({ item, product }) => `${item.product_name}: stock mein sirf ${product.stock_qty} hain`);
+  return short.length ? `Dhyan: ${short.join(", ")}` : "";
+}
+
+// True while the app has asked a question and not yet heard an answer: the
+// answer ("saree ka", "pehle wala") often has no number in it, so it must not be
+// stopped at the digit gate.
+function awaitingAnswer(shop, transaction) {
+  const key = transaction ? transaction.transaction_id : pendingKey(shop);
+  const lines = recentSpeech.get(key) || [];
+  return lines.length > 0 && lines[lines.length - 1].includes("[app asked:");
+}
+
+async function applySpeech(shop, transaction, text) {
+  const products = await db.listProducts(shop.shop_id);
+  let current = transaction;
+  const catalog = products.map((p) => p.name).filter(Boolean);
+
+  // Two attempts: if another sentence edited the bill while the model was
+  // thinking, redo this one against the fresh bill instead of overwriting it.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const existing = current ? current.items : [];
+    const key = current ? current.transaction_id : pendingKey(shop);
+    const verdict = await interpretUtterance(text, existing, {
+      recent: recentSpeech.get(key) || [],
+      catalog,
+    });
+
+    if (verdict === null) return applySpeechOffline(shop, current, text, products);
+
+    if (verdict.clarify) {
+      // Remember both halves, so the shopkeeper's answer ("100 wala") is read as
+      // an answer.
+      rememberSpeech(key, `${text} [app asked: ${verdict.reply}]`);
+      return {
+        transaction: current, newItems: [], changes: [], filledPriceCount: 0,
+        ignored: false, clarify: true, message: verdict.reply,
+      };
+    }
+
+    if (!verdict.isSaleTalk || verdict.actions.length === 0) {
+      return { transaction: current, newItems: [], changes: [], filledPriceCount: 0, ignored: true, message: "" };
+    }
+
+    // Catalog price/cost for NEW lines only; a line the shopkeeper is correcting
+    // keeps whatever they just said.
+    linkToCatalog(verdict.actions.filter((a) => a.op === "add"), products);
+    const filledPriceCount = verdict.actions.filter(
+      (a) => a.op === "update" && a.price != null && existing[a.index] && existing[a.index].price == null
+    ).length;
+
+    const { items, changes } = applyActions(existing, verdict.actions, toStoredItem);
+    const newItems = items.slice(items.length - changes.filter((c) => c.op === "add").length);
+
+    try {
+      const wasNew = !current;
+      current = current
+        ? await db.replaceItems(current.transaction_id, items, existing)
+        : await db.createTransaction({ shop_id: shop.shop_id, items });
+      if (wasNew) {
+        // The bill now has an id: carry over anything said before it existed.
+        for (const line of recentSpeech.get(pendingKey(shop)) || []) rememberSpeech(current.transaction_id, line);
+        recentSpeech.delete(pendingKey(shop));
+      }
+      rememberSpeech(current.transaction_id, text);
+      return {
+        transaction: current,
+        newItems: changes.some((c) => c.op === "add") ? newItems : [],
+        // Said from what really happened to the bill, not from the model's wording.
+        changes, filledPriceCount, ignored: false, clarify: false,
+        message: [describeChanges(changes), stockWarning(items, products)].filter(Boolean).join(". "),
+      };
+    } catch (err) {
+      if (err.code !== "items_changed" || attempt === 1) throw err;
+      current = await db.getTransaction(current.transaction_id);
+    }
+  }
+}
+
+async function applySpeechOffline(shop, transaction, text, products) {
+  let parsed = parseWithRegex(text).filter(
+    (p) => p.product.trim().split(/\s+/).length <= MAX_OFFLINE_PRODUCT_WORDS
+  );
+  if (parsed.length === 0) {
+    return { transaction, newItems: [], changes: [], filledPriceCount: 0, ignored: true, message: "" };
+  }
+  autoFillPrices(parsed, products);
+  const { fills, additions } = matchPriceFill(transaction ? transaction.items : [], parsed);
+
+  for (const fill of fills) {
+    transaction = await db.updateItemPrice(transaction.transaction_id, fill.item_index, fill.price);
+  }
+  const newItems = additions.map(toStoredItem);
+  if (newItems.length) {
+    transaction = transaction
+      ? await db.addItemsToTransaction(transaction.transaction_id, newItems)
+      : await db.createTransaction({ shop_id: shop.shop_id, items: newItems });
+  }
+  return {
+    transaction,
+    newItems,
+    changes: newItems.map((i) => ({ op: "add", product_name: i.product_name, quantity: i.quantity, price: i.price })),
+    filledPriceCount: fills.length,
+    ignored: false,
+    clarify: false,
+    message: "",
+  };
+}
+
 /**
  * STEP 0 (voice flow) — Owner records audio, we transcribe it to text.
  * Multipart form upload, field name: "audio"
@@ -203,27 +360,43 @@ router.post("/parse-item", shopGate, ...textLimits, async (req, res) => {
     if (!text) return res.status(400).json({ error: "text is required" });
     const shop = req.shop;
 
+    let existing = null;
     if (transaction_id) {
       const owned = await ownedTransaction(req, res, transaction_id);
       if (!owned) return;
+      existing = owned.transaction;
+      if (existing.finalized_at) {
+        return res.status(409).json({
+          error: "Ye bill pehle hi ban chuka hai — naya sale shuru karein.",
+          code: "bill_frozen",
+        });
+      }
     }
 
-    const parsedItems = await parseSaleItems(text);
     // A price the shopkeeper didn't say can come from THIS shop's catalog —
     // this is what removes the "Price?" dead-end for known products.
-    autoFillPrices(parsedItems, await db.listProducts(shop.shop_id));
-    const newItems = parsedItems.map(toStoredItem);
-
-    let transaction;
-    if (transaction_id) {
-      transaction = await db.addItemsToTransaction(transaction_id, newItems);
-    } else {
-      transaction = await db.createTransaction({ shop_id: shop.shop_id, items: newItems });
+    const out = await applySpeech(shop, existing, text);
+    if (out.clarify) {
+      // The app needs one more detail; it shows this as the error text.
+      return res.status(422).json({ error: out.message, needs_clarification: true });
+    }
+    if (out.ignored) {
+      // They pressed the button on purpose, so say so instead of silently doing
+      // nothing.
+      return res.status(422).json({
+        error: "Isme bill ki koi cheez nahi mili. Aise bolein: '5 shirt 500 aur 2 pant 800'",
+      });
     }
 
-    const missingPriceCount = newItems.filter((i) => i.price == null).length;
+    const missingPriceCount = out.newItems.filter((i) => i.price == null).length;
 
-    res.json({ transaction, parsed_items: newItems, missing_price_count: missingPriceCount });
+    res.json({
+      transaction: out.transaction,
+      parsed_items: out.newItems,
+      changes: out.changes,
+      message: out.message,
+      missing_price_count: missingPriceCount,
+    });
   } catch (err) {
     sendError(res, err);
   }
@@ -435,37 +608,30 @@ router.post("/utterance", shopGate, ...textLimits, async (req, res) => {
 
     let storedNewItems = [];
     let filledPriceCount = 0;
+    let changes = [];
+    let message = "";
+    let needsClarification = false;
     let parseError = null;
 
     // Most of what a live mic hears is not a sale — "haan", "theek hai", the
     // customer talking, or the empty remainder after a phone number was cut
     // out. Those cost a Gemini call and return an error nobody can act on, so
     // they don't get one.
-    if (hasItemContent(rest)) {
+    // A correction can have no digit in it ("saree hata do"), so once there is a
+    // bill, edit words open the gate too.
+    if (
+      hasItemContent(rest) ||
+      (transaction && hasEditCue(rest)) ||
+      (rest.trim() && awaitingAnswer(shop, transaction))
+    ) {
       try {
-        const parsed = await parseSaleItems(rest);
-        // Catalog prices answer a missing price BEFORE matchPriceFill runs:
-        // "aam" re-spoken after a no-price line then carries the catalog
-        // price, and fills that line instead of adding a second item.
-        autoFillPrices(parsed, await db.listProducts(shop.shop_id));
-        const { fills, additions } = matchPriceFill(transaction ? transaction.items : [], parsed);
-
-        // Fills first: they answer a price the bill is already blocked on.
-        for (const fill of fills) {
-          transaction = await db.updateItemPrice(
-            transaction.transaction_id,
-            fill.item_index,
-            fill.price
-          );
-        }
-        filledPriceCount = fills.length;
-
-        storedNewItems = additions.map(toStoredItem);
-        if (storedNewItems.length) {
-          transaction = transaction
-            ? await db.addItemsToTransaction(transaction.transaction_id, storedNewItems)
-            : await db.createTransaction({ shop_id: shop.shop_id, items: storedNewItems });
-        }
+        const out = await applySpeech(shop, transaction, rest);
+        transaction = out.transaction;
+        storedNewItems = out.newItems;
+        filledPriceCount = out.filledPriceCount;
+        changes = out.changes;
+        message = out.message || "";
+        needsClarification = Boolean(out.clarify);
       } catch (err) {
         // Not fatal, and this matters: "...haan theek hai, number 987..." has a
         // phone number in it and junk where the items should be. Failing the
@@ -481,6 +647,11 @@ router.post("/utterance", shopGate, ...textLimits, async (req, res) => {
     const response = {
       transaction,
       parsed_items: storedNewItems,
+      // What this sentence did to the bill: add / update / remove per line.
+      changes,
+      // One human sentence: what was done, or the one question to answer.
+      message,
+      needs_clarification: needsClarification,
       filled_price_count: filledPriceCount,
       missing_price_count: missingPriceCount,
       detected_phone: phone,
@@ -957,8 +1128,8 @@ async function runVoiceGate(audioPath, shopId) {
   try {
     result = await voice.verifySpeaker(audioPath, shopId);
     if (result.status === "not_enrolled") {
-      // No profile yet: shadow mode must not block a shop that hasn't enrolled;
-      // enforce mode treats it as "not the owner".
+      // No profile yet: neither shadow nor enforce blocks a shop that hasn't
+      // enrolled -- decide() lets everyone bill until the owner sets the lock.
       result = { is_speaker: false, score: 0, reason: "not_enrolled" };
     }
   } catch (e) {

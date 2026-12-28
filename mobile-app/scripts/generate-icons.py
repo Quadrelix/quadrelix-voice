@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "assets" / "brand" / "icon-source.png"
 RES = ROOT / "android" / "app" / "src" / "main" / "res"
 
-NAVY = (2, 16, 60)  # same as @color/bizmate_icon_background
+NAVY = (10, 23, 39)  # same as @color/bizmate_icon_background
 LEGACY = {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}
 ADAPTIVE = {"mdpi": 108, "hdpi": 162, "xhdpi": 216, "xxhdpi": 324, "xxxhdpi": 432}
 
@@ -98,9 +98,9 @@ def main() -> None:
 
     for dpi, size in ADAPTIVE.items():
         d = RES / f"mipmap-{dpi}"
-        # The wordmark is wide; 0.52 of the canvas keeps it inside every mask shape.
+        # The symbol fills 62% of the canvas, inside the 66% adaptive safe zone.
         fg = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-        k = int(size * 0.52) / max(logo.size)
+        k = int(size * 0.62) / max(logo.size)
         lg = logo.resize((max(1, int(logo.width * k)), max(1, int(logo.height * k))), Image.LANCZOS)
         fg.alpha_composite(lg, ((size - lg.width) // 2, (size - lg.height) // 2))
         fg.save(d / "ic_launcher_foreground.webp", lossless=True)

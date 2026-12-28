@@ -110,7 +110,7 @@ export default function HomeScreen() {
             <Image source={require('../assets/brand/logo.png')} style={s.logo} />
           </TouchableOpacity>
           <Text style={s.brand}>
-            BizMate <Text style={s.brandAi}>AI</Text>
+            Vyas <Text style={s.brandAi}>Voice</Text>
           </Text>
         </View>
 

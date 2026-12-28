@@ -26,7 +26,7 @@ test("voice route and mobile agree on allowed speech independently of verificati
     { name: "enforce accepts the owner", mode: "enforce", result: { is_speaker: true }, allowed: true, verified: true },
     { name: "enforce rejects a non-owner before STT", mode: "enforce", result: { is_speaker: false }, allowed: false, verified: false },
     { name: "enforce rejects short speech before STT", mode: "enforce", result: { is_speaker: false, reason: "too_short" }, allowed: false, verified: false },
-    { name: "enforce rejects an unenrolled shop", mode: "enforce", result: { status: "not_enrolled" }, allowed: false, verified: false },
+    { name: "enforce accepts an unenrolled shop (no lock set up yet)", mode: "enforce", result: { status: "not_enrolled" }, allowed: true, verified: false },
     { name: "service outage with fail-open accepts speech", mode: "enforce", down: true, failMode: "open", allowed: true, verified: false },
     { name: "service outage with fail-closed rejects speech", mode: "enforce", down: true, failMode: "closed", allowed: false, verified: false },
   ];
