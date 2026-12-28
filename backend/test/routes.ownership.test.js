@@ -148,6 +148,9 @@ test("finalize completes once: stock moves once, delivery is honest, the bill fr
 test("a failed WhatsApp send never undoes the sale and is reported as failed", async (t) => {
   const code = shopA.shop_code;
   const sale = await newSaleForA("1 sabun 20 rupay");
+  // Only premium shops send from the server; a free shop never reaches the provider.
+  await db.updateShop(shopA.shop_id, { auto_whatsapp: true });
+  t.after(() => db.updateShop(shopA.shop_id, { auto_whatsapp: false }));
   // A configured provider with missing credentials throws inside the real send.
   process.env.WHATSAPP_PROVIDER = "twilio";
   delete process.env.TWILIO_SID;

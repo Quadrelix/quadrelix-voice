@@ -113,6 +113,7 @@ function shapeShop(row) {
     owner_phone: row.owner_phone,
     bill_footer: row.bill_footer ?? null,
     active: row.active,
+    auto_whatsapp: row.auto_whatsapp === true,
   };
 }
 
@@ -431,7 +432,7 @@ const pgImpl = {
   },
 
   async updateShop(shop_id, patch) {
-    const allowed = ["shop_name", "shop_type", "upi_id", "owner_phone", "bill_footer", "active"];
+    const allowed = ["shop_name", "shop_type", "upi_id", "owner_phone", "bill_footer", "active", "auto_whatsapp"];
     const sets = [];
     const params = [shop_id];
     for (const key of allowed) {
@@ -719,6 +720,7 @@ const lowdbImpl = (() => {
         owner_phone: owner_phone || null,
         bill_footer: bill_footer || null,
         active: true,
+        auto_whatsapp: false,
       };
       db.data.shops.push(shop);
       await save();
@@ -730,7 +732,7 @@ const lowdbImpl = (() => {
       await db.read();
       const shop = db.data.shops.find((s) => s.shop_id === shop_id);
       if (!shop) return undefined;
-      for (const key of ["shop_name", "shop_type", "upi_id", "owner_phone", "bill_footer", "active"]) {
+      for (const key of ["shop_name", "shop_type", "upi_id", "owner_phone", "bill_footer", "active", "auto_whatsapp"]) {
         if (patch[key] !== undefined) shop[key] = patch[key];
       }
       await save();

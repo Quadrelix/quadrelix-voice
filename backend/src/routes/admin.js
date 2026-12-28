@@ -74,10 +74,15 @@ router.get("/shops", async (req, res) => {
   }
 });
 
-/** Update name / UPI / phone / bill_footer / active. */
+/** Update name / UPI / phone / bill_footer / active / auto_whatsapp (premium). */
 router.patch("/shops/:id", async (req, res) => {
   try {
     const patch = { ...(req.body || {}) };
+    // A real boolean only: the string "false" is truthy, and this switch decides
+    // whether a shop's bills cost money to send.
+    if (patch.auto_whatsapp !== undefined && typeof patch.auto_whatsapp !== "boolean") {
+      return res.status(400).json({ error: "auto_whatsapp must be true or false" });
+    }
     if (patch.bill_footer !== undefined) {
       const footer = cleanFooter(patch.bill_footer);
       if (footer === false) return res.status(400).json({ error: FOOTER_TOO_LONG });

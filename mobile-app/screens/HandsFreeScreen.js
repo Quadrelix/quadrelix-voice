@@ -242,6 +242,13 @@ export default function HandsFreeScreen() {
       if (result.bill_filename) setBillUrl(`${BASE_URL}/bills/${result.bill_filename}`);
       if (result.send_error) setErrorMsg(errorMessage(result.send_error));
       setStateSafe(delivery === 'sent' ? S.DONE : S.FAILED);
+      // Free flow (no server-side WhatsApp): hand the bill straight to the
+      // shopkeeper's OWN WhatsApp, on the customer's chat, so all that is left
+      // is one tap on Send. If it cannot open, the button on the ready screen is
+      // still there.
+      if (delivery === 'simulated' && result.bill_filename) {
+        shareBill(`${BASE_URL}/bills/${result.bill_filename}`, cleanPhone);
+      }
     } catch (err) {
       const msg = errorMessage(err, t('common.serverError'));
       console.error('autoSend error:', msg, err);
@@ -276,16 +283,19 @@ export default function HandsFreeScreen() {
   // their own WhatsApp number. If that is not possible (no WhatsApp, number not
   // usable, intent refused) we fall back to the plain share sheet, where the
   // shopkeeper picks the chat themselves.
-  async function shareBill() {
-    if (!billUrl) return;
+  // `urlArg` / `phoneArg` let the automatic call right after /finalize pass what it
+  // just learned, because the state it would otherwise read has not re-rendered yet.
+  async function shareBill(urlArg, phoneArg) {
+    const url = typeof urlArg === 'string' ? urlArg : billUrl;
+    if (!url) return;
     setSharing(true);
     try {
-      const fileName = billUrl.split('/').pop();
+      const fileName = url.split('/').pop();
       const dest = `${FileSystem.cacheDirectory}${fileName}`;
-      const download = await FileSystem.downloadAsync(billUrl, dest);
+      const download = await FileSystem.downloadAsync(url, dest);
       if (download.status !== 200) throw new Error(t('handsfree.errDownload'));
 
-      if (await shareToCustomerChat(download.uri, detectedPhone ?? phoneRef.current)) return;
+      if (await shareToCustomerChat(download.uri, phoneArg ?? detectedPhone ?? phoneRef.current)) return;
 
       await Sharing.shareAsync(download.uri, {
         mimeType: 'image/png',

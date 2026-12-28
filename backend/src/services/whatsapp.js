@@ -32,7 +32,7 @@ async function sendBillOnWhatsApp({ phone, billImagePath, totalAmount, shopName 
   }
 
   if (provider === "meta") {
-    throw new Error("Meta Cloud API integration not implemented yet — see TODO in whatsapp.js");
+    return sendViaMeta({ phone, billImagePath, totalAmount, shopName });
   }
 
   throw new Error(`Unknown WHATSAPP_PROVIDER: ${provider}`);
@@ -86,6 +86,103 @@ async function sendViaTwilio({ phone, billImagePath, totalAmount, shopName }) {
   return { status: "sent", provider: "twilio", sid: message.sid };
 }
 
+// ---------------------------------------------------------------------------
+// Meta WhatsApp Cloud API (the official API, no middleman).
+//
+// WHY A TEMPLATE: the bill goes to a customer who never messaged us. WhatsApp
+// only allows free-form messages inside 24 hours of the customer's last message;
+// anything else must be a pre-approved TEMPLATE. So the bill is sent as a
+// UTILITY template with the bill image in its header and the shop name and total
+// in its body. See docs/WHATSAPP_AUTOMATIC.md for the exact template to submit.
+//
+// Env: META_WA_TOKEN (permanent system-user token), META_WA_PHONE_ID,
+//      META_WA_TEMPLATE (approved template name), META_WA_LANG (its language
+//      code, default "hi"), PUBLIC_BASE_URL (https, so Meta can fetch the image),
+//      META_WA_API_VERSION (optional).
+//
+// "sent" here means Meta ACCEPTED the message. It does not mean delivered or
+// read; that needs the status webhook, which is not built.
+// ---------------------------------------------------------------------------
+const META_TIMEOUT_MS = 15000;
+
+function indianNumber(phone) {
+  const digits = String(phone || "").replace(/\D/g, "");
+  return digits.length === 10 ? `91${digits}` : digits;
+}
+
+// The two body variables. Meta rejects a variable that contains a newline, a tab
+// or 4+ spaces in a row, and a shop name is typed by a person.
+function templateText(value) {
+  return String(value ?? "").replace(/[\r\n\t]+/g, " ").replace(/ {4,}/g, "   ").trim();
+}
+
+function buildMetaPayload({ phone, imageUrl, totalAmount, shopName, template, lang }) {
+  return {
+    messaging_product: "whatsapp",
+    to: indianNumber(phone),
+    type: "template",
+    template: {
+      name: template,
+      language: { code: lang },
+      components: [
+        { type: "header", parameters: [{ type: "image", image: { link: imageUrl } }] },
+        {
+          type: "body",
+          parameters: [
+            { type: "text", text: templateText(shopName) || "Dukaan" },
+            { type: "text", text: templateText(totalAmount) },
+          ],
+        },
+      ],
+    },
+  };
+}
+
+async function sendViaMeta({ phone, billImagePath, totalAmount, shopName }) {
+  const { META_WA_TOKEN, META_WA_PHONE_ID, META_WA_TEMPLATE, PUBLIC_BASE_URL } = process.env;
+  const lang = process.env.META_WA_LANG || "hi";
+  const version = process.env.META_WA_API_VERSION || "v21.0";
+
+  if (!META_WA_TOKEN || !META_WA_PHONE_ID || !META_WA_TEMPLATE || !PUBLIC_BASE_URL) {
+    throw new Error("WhatsApp is not set up on the server (Meta settings missing)");
+  }
+
+  const filename = billImagePath.split(/[\\/]/).pop();
+  const imageUrl = `${PUBLIC_BASE_URL.replace(/\/+$/, "")}/bills/${encodeURIComponent(filename)}`;
+  const body = buildMetaPayload({
+    phone, imageUrl, totalAmount, shopName, template: META_WA_TEMPLATE, lang,
+  });
+
+  let res;
+  try {
+    res = await fetch(`https://graph.facebook.com/${version}/${META_WA_PHONE_ID}/messages`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${META_WA_TOKEN}`, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(META_TIMEOUT_MS),
+    });
+  } catch (err) {
+    // Network failure or timeout. The sale is already saved; the app falls back
+    // to the manual share, so say what happened without leaking internals.
+    throw new Error(`WhatsApp did not respond (${err.name === "TimeoutError" ? "timeout" : "network"})`);
+  }
+
+  let json = null;
+  try { json = await res.json(); } catch { /* non-JSON error body */ }
+
+  if (!res.ok) {
+    const e = json && json.error ? json.error : {};
+    // Never log the token; the code + message is what Meta's error table needs.
+    console.error(`[META WA] ${res.status} code=${e.code} subcode=${e.error_subcode} ${e.message || ""}`);
+    throw new Error(`WhatsApp send failed (${e.code || res.status}): ${e.message || "unknown error"}`);
+  }
+
+  const id = json && json.messages && json.messages[0] && json.messages[0].id;
+  if (!id) throw new Error("WhatsApp send failed: no message id returned");
+  console.log(`[META WA] accepted ${id}`);
+  return { status: "sent", provider: "meta", id };
+}
+
 /**
  * Validates the WhatsApp env config without sending anything, so a
  * misconfiguration surfaces when the server boots rather than after a
@@ -96,8 +193,20 @@ function checkWhatsAppConfig() {
   const provider = process.env.WHATSAPP_PROVIDER;
   if (!provider) return []; // stub mode is a deliberate, valid state
 
-  if (provider === "gupshup" || provider === "meta") {
-    return [`WHATSAPP_PROVIDER=${provider} is not implemented yet — sending will fail`];
+  if (provider === "gupshup") {
+    return ["WHATSAPP_PROVIDER=gupshup is not implemented yet — sending will fail"];
+  }
+  if (provider === "meta") {
+    const missing = ["META_WA_TOKEN", "META_WA_PHONE_ID", "META_WA_TEMPLATE", "PUBLIC_BASE_URL"]
+      .filter((key) => !process.env[key]);
+    const problems = [];
+    if (missing.length) {
+      problems.push(`WHATSAPP_PROVIDER=meta but these are unset: ${missing.join(", ")}`);
+    }
+    if (process.env.PUBLIC_BASE_URL && !/^https:\/\//i.test(process.env.PUBLIC_BASE_URL)) {
+      problems.push("PUBLIC_BASE_URL must be https:// so Meta can fetch the bill image");
+    }
+    return problems;
   }
   if (provider !== "twilio") {
     return [`Unknown WHATSAPP_PROVIDER: ${provider}`];
@@ -121,4 +230,4 @@ function checkWhatsAppConfig() {
   return problems;
 }
 
-module.exports = { sendBillOnWhatsApp, checkWhatsAppConfig };
+module.exports = { sendBillOnWhatsApp, checkWhatsAppConfig, buildMetaPayload, indianNumber };
