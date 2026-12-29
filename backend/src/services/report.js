@@ -10,6 +10,8 @@ function toISTDate(iso) {
   return new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 }
 
+const { stockQuantity } = require("./units");
+
 /**
  * dailyReport({ transactions, products, date }) -> the day's summary
  *
@@ -48,7 +50,7 @@ function dailyReport({ transactions, products, date }) {
     for (const item of t.items || []) {
       totalSales += item.line_total || 0;
       if (item.purchase_price != null) {
-        totalCost += item.purchase_price * item.quantity;
+        totalCost += item.purchase_price * stockQuantity(item);
         knownCostSales += item.line_total || 0;
       } else {
         unknownCostItems++;

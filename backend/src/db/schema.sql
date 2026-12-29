@@ -74,3 +74,9 @@ ALTER TABLE shops ADD COLUMN IF NOT EXISTS bill_footer TEXT;
 -- app opens the owner's OWN WhatsApp on the customer's chat. Only the founder
 -- can change it (admin route); the owner's own shop-edit route cannot.
 ALTER TABLE shops ADD COLUMN IF NOT EXISTS auto_whatsapp BOOLEAN NOT NULL DEFAULT false;
+
+-- Stock can be a part of a unit (19.5 kilo of sugar). Databases created before
+-- this had INTEGER columns, which made finalizing a 0.5 kilo sale fail.
+-- Whole-number counts are unchanged by the widening.
+ALTER TABLE products ALTER COLUMN stock_qty TYPE NUMERIC;
+ALTER TABLE products ALTER COLUMN min_stock_level TYPE NUMERIC;

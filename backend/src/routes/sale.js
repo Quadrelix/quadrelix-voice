@@ -15,6 +15,8 @@ const { hasItemContent, matchPriceFill } = require("../services/utterance");
 const { autoFillPrices, linkToCatalog } = require("../services/productMatch");
 const { dailyReport, toISTDate } = require("../services/report");
 const voice = require("../services/voiceVerify");
+const { replayGuard } = require("../middleware/replay");
+const { stockQuantity } = require("../services/units");
 const { rateLimit, concurrency, lockout, clientIp } = require("../middleware/limits");
 
 // ---------------------------------------------------------------------------
@@ -216,7 +218,7 @@ function stockWarning(items, products) {
   const short = items
     .filter((i) => i.product_id != null)
     .map((i) => ({ item: i, product: byId.get(i.product_id) }))
-    .filter(({ item, product }) => product && product.stock_qty > 0 && item.quantity > product.stock_qty)
+    .filter(({ item, product }) => product && product.stock_qty > 0 && stockQuantity(item) > product.stock_qty)
     .map(({ item, product }) => `${item.product_name}: stock mein sirf ${product.stock_qty} hain`);
   return short.length ? `Dhyan: ${short.join(", ")}` : "";
 }
@@ -596,7 +598,7 @@ router.post("/send-bill", shopGate, async (req, res) => {
  * decision to send a real customer a real bill with no confirming tap, and it
  * belongs in one testable place instead of in a React state machine.
  */
-router.post("/utterance", shopGate, ...textLimits, async (req, res) => {
+router.post("/utterance", shopGate, ...textLimits, replayGuard, async (req, res) => {
   try {
     const { text, transaction_id } = req.body;
     if (!text) return res.status(400).json({ error: "text is required" });
@@ -658,6 +660,15 @@ router.post("/utterance", shopGate, ...textLimits, async (req, res) => {
     const items = transaction ? transaction.items : [];
     const missingPriceCount = items.filter((i) => i.price == null).length;
 
+    // A number said earlier on this bill ("number first, items after") comes back
+    // from the app as known_phone. It can only send the bill on a sentence that
+    // really changed it: chatter, a question waiting for an answer or a half-heard
+    // new number must not.
+    const knownPhone = /^\d{10,12}$/.test(req.body.known_phone || "") ? req.body.known_phone : null;
+    const completedNow =
+      (changes.length > 0 || filledPriceCount > 0) && !needsClarification && !parseError && !partial;
+    const canSend = Boolean(phone) || (Boolean(knownPhone) && completedNow);
+
     const response = {
       transaction,
       parsed_items: storedNewItems,
@@ -676,7 +687,7 @@ router.post("/utterance", shopGate, ...textLimits, async (req, res) => {
       // A number alone isn't enough. An empty bill would send a customer a ₹0
       // receipt, and a missing price would send them a wrong total — in both
       // cases with nobody having pressed anything.
-      ready_to_send: Boolean(phone) && items.length > 0 && missingPriceCount === 0,
+      ready_to_send: canSend && items.length > 0 && missingPriceCount === 0,
     };
     if (parseError) response.parse_error = parseError;
 

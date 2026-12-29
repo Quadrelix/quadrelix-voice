@@ -43,6 +43,9 @@ export default {
     'handsfree.shareDialog': 'Send bill: choose a WhatsApp chat',
 
     'handsfree.errProcess': 'Could not process the voice. Please speak again.',
+    'handsfree.unsent': 'Not added to the bill: "{text}". Check the internet.',
+    'handsfree.discard': 'Leave it',
+    'handsfree.hintUnsent': 'First retry or leave the last sentence',
     'handsfree.errNoPhone': 'Phone number or bill not found',
     'handsfree.errBadNumber': 'Invalid number: {phone} ({n} digits)',
     'handsfree.errDownload': 'Could not download the bill image',
@@ -91,6 +94,9 @@ export default {
     'handsfree.shareDialog': 'बिल भेजें: WhatsApp चैट चुनें',
 
     'handsfree.errProcess': 'आवाज़ समझ नहीं आई। दोबारा बोलें।',
+    'handsfree.unsent': 'बिल में नहीं जुड़ा: "{text}"। इंटरनेट देखें।',
+    'handsfree.discard': 'रहने दें',
+    'handsfree.hintUnsent': 'पहले पिछला वाक्य दोबारा भेजें या हटाएँ',
     'handsfree.errNoPhone': 'फ़ोन नंबर या बिल नहीं मिला',
     'handsfree.errBadNumber': 'नंबर सही नहीं है: {phone} ({n} अंक मिले)',
     'handsfree.errDownload': 'बिल की फोटो नहीं आ पाई',

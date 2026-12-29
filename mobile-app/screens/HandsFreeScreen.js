@@ -64,6 +64,11 @@ export default function HandsFreeScreen() {
   const [credit, setCredit] = useState(false); // udaar toggle shown during the countdown
   const [sharing, setSharing] = useState(false); // bill image being handed to the share sheet
   const [secondsLeft, setSecondsLeft] = useState(COUNTDOWN_SEC);
+  // Sentences that were heard but never reached the server. While there is one,
+  // nothing new is taken, so the bill cannot move on without it.
+  const [unsent, setUnsent] = useState([]);
+  const [retrying, setRetrying] = useState(false);
+  const unsentRef = useRef([]);
   const navigation = useNavigation();
 
   const creditRef = useRef(false); // credit survives re-renders without resetting mid-countdown
@@ -79,7 +84,9 @@ export default function HandsFreeScreen() {
 // doesn't accumulate stale messages.
   function showVoiceHint(reason) {
     const text =
-      reason === 'too_short'
+      reason === 'unsent'
+        ? t('handsfree.hintUnsent')
+        : reason === 'too_short'
         ? t('handsfree.hintTooShort')
         : reason === 'service_down'
           ? t('handsfree.hintLockOff')
@@ -92,10 +99,81 @@ export default function HandsFreeScreen() {
   function setStateSafe(s) { appStateRef.current = s; setAppState(s); }
   function setPhoneSafe(p) { phoneRef.current = p; setDetectedPhone(p); }
   function setTxnId(id) { transactionIdRef.current = id; }
+  function setUnsentSafe(list) { unsentRef.current = list; setUnsent(list); }
+
+  function showBill(transaction) {
+    if (!transaction) return;
+    setTxnId(transaction.transaction_id);
+    setItems(transaction.items || []);
+    setTotal(transaction.total_amount || 0);
+  }
+
+  // One heard sentence, sent (or re-sent) to the bill. Throws if it did not get
+  // through.
+  async function sendSentence({ text, transactionId, utteranceId }) {
+    const data = await sendUtterance(text, transactionId ?? transactionIdRef.current, {
+      utteranceId,
+      knownPhone: phoneRef.current,
+    });
+    showBill(data.transaction);
+    const parseErr = data.parse_error ?? null;
+    setParseError(parseErr == null ? null : errorMessage(parseErr));
+    // Chatter comes back with no message, so a stale one is cleared rather
+    // than left looking like it still applies.
+    setAssistantNote({ text: data.message || '', ask: Boolean(data.needs_clarification) });
+    if (data.detected_phone) setPhoneSafe(data.detected_phone);
+    // Sarvam garbled the dictated number (only some digit-words came
+    // through) — say so, otherwise the shopkeeper has no idea why nothing
+    // happened after they clearly spoke a number. The old number is dropped:
+    // they were probably correcting it.
+    if (!data.detected_phone && data.partial_number) {
+      setPhoneSafe(null);
+      setPhoneHint(t('handsfree.phonePartial', { n: data.partial_number.length }));
+    } else {
+      setPhoneHint(null);
+    }
+    if (data.ready_to_send && appStateRef.current === S.LISTENING) {
+      startCountdown(data.detected_phone ?? phoneRef.current, data.transaction?.transaction_id);
+    }
+  }
+
+  function isAlreadyBilled(e) { return e?.response?.status === 409; }
+
+  async function retryUnsent() {
+    setRetrying(true);
+    try {
+      while (unsentRef.current.length) {
+        try {
+          await sendSentence(unsentRef.current[0]);
+        } catch (e) {
+          if (!isAlreadyBilled(e)) return; // still offline: keep it on screen
+          setParseError(errorMessage(e));
+        }
+        setUnsentSafe(unsentRef.current.slice(1));
+      }
+    } finally {
+      setRetrying(false);
+    }
+  }
+
+  async function discardUnsent() {
+    setUnsentSafe([]);
+    // The server may have added it before the connection dropped: show what is
+    // really on the bill.
+    if (!transactionIdRef.current) return;
+    try {
+      const data = await getTransaction(transactionIdRef.current);
+      showBill(data?.transaction);
+    } catch { /* the next sentence brings the full bill back */ }
+  }
 
   // ── Segment handler ──────────────────────────────────────────────────────
   const onSegment = useCallback(async (uri) => {
     if ([S.COUNTDOWN, S.SENDING, S.DONE, S.FAILED].includes(appStateRef.current)) return;
+    if (unsentRef.current.length) {
+      showVoiceHint('unsent');
+      return;
+    }
 
     let text;
     try {
@@ -120,31 +198,17 @@ export default function HandsFreeScreen() {
       return;
     }
 
+    const sentence = {
+      text,
+      transactionId: transactionIdRef.current,
+      utteranceId: `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+    };
     try {
-      const data = await sendUtterance(text, transactionIdRef.current);
-      if (data.transaction) {
-        setTxnId(data.transaction.transaction_id);
-        setItems(data.transaction.items || []);
-        setTotal(data.transaction.total_amount || 0);
-      }
-      const parseErr = data.parse_error ?? null;
-      setParseError(parseErr == null ? null : errorMessage(parseErr));
-      // Chatter comes back with no message, so a stale one is cleared rather
-      // than left looking like it still applies.
-      setAssistantNote({ text: data.message || '', ask: Boolean(data.needs_clarification) });
-      if (data.detected_phone) setPhoneSafe(data.detected_phone);
-      // Sarvam garbled the dictated number (only some digit-words came
-      // through) — say so, otherwise the shopkeeper has no idea why nothing
-      // happened after they clearly spoke a number.
-      if (!data.detected_phone && data.partial_number) {
-        setPhoneHint(t('handsfree.phonePartial', { n: data.partial_number.length }));
-      } else {
-        setPhoneHint(null);
-      }
-      if (data.ready_to_send && appStateRef.current === S.LISTENING) {
-        startCountdown(data.detected_phone, data.transaction?.transaction_id);
-      }
-    } catch { /* non-fatal */ }
+      await sendSentence(sentence);
+    } catch (e) {
+      if (isAlreadyBilled(e)) setParseError(errorMessage(e));
+      else setUnsentSafe([...unsentRef.current, sentence]);
+    }
   }, []);
 
   const {
@@ -378,6 +442,7 @@ export default function HandsFreeScreen() {
     setAssistantNote({ text: '', ask: false });
     setDeliveryStatus(null);
     setPhoneHint(null);
+    setUnsentSafe([]);
     setBillUrl(null);
     setSecondsLeft(COUNTDOWN_SEC);
     setStateSafe(S.LISTENING);
@@ -541,6 +606,28 @@ export default function HandsFreeScreen() {
       {!!voiceHint && (
         <Text style={st.voiceHint} numberOfLines={1}>{voiceHint}</Text>
       )}
+      {!!detectedPhone && (
+        <Text style={st.capturedPhone}>{t('handsfree.sendTo', { phone: detectedPhone })}</Text>
+      )}
+      {unsent.length > 0 && (
+        <View style={st.unsentBox}>
+          <Text style={st.unsentText}>
+            {t('handsfree.unsent', { text: unsent.map((u) => u.text).join(', ') })}
+          </Text>
+          <View style={st.unsentRow}>
+            <TouchableOpacity
+              style={[st.unsentRetry, retrying && { opacity: 0.6 }]}
+              onPress={retryUnsent}
+              disabled={retrying}
+            >
+              <Text style={st.unsentRetryText}>{t('common.retry')}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={st.unsentDiscard} onPress={discardUnsent} disabled={retrying}>
+              <Text style={st.unsentDiscardText}>{t('handsfree.discard')}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
 
       {/* Items list */}
       <FlatList
@@ -645,6 +732,17 @@ const st = StyleSheet.create({
     color: colors.sub, fontSize: 12.5, fontWeight: '600', fontStyle: 'italic',
     marginBottom: 6, paddingHorizontal: 2,
   },
+  capturedPhone: { color: colors.text, fontSize: 14, fontWeight: '700', marginBottom: 6, paddingHorizontal: 4 },
+  unsentBox: { backgroundColor: colors.orangeSoft, borderRadius: 12, padding: 10, marginBottom: 6 },
+  unsentText: { color: '#B45309', fontSize: 14, fontWeight: '700', lineHeight: 20 },
+  unsentRow: { flexDirection: 'row', marginTop: 8 },
+  unsentRetry: {
+    minHeight: 44, justifyContent: 'center', paddingHorizontal: 20, borderRadius: 12,
+    backgroundColor: colors.primary, marginRight: 12,
+  },
+  unsentRetryText: { color: '#fff', fontWeight: '800' },
+  unsentDiscard: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12 },
+  unsentDiscardText: { color: colors.sub, fontWeight: '700' },
   lockOffBadge: {
     alignSelf: 'flex-start', backgroundColor: colors.orangeSoft, borderRadius: 10,
     paddingVertical: 7, paddingHorizontal: 11, marginBottom: 8,
