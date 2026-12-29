@@ -48,9 +48,12 @@ export const shadowStrong = {
   elevation: 6,
 };
 
-const inr = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
+const whole = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
+const paise = new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-// ₹12,450 — Indian digit grouping (lakh/crore), used in every screen.
+// ₹12,450 or ₹31.50 — Indian digit grouping (lakh/crore), used in every screen,
+// so the app shows the same amount as the bill and the UPI QR.
 export function money(n) {
-  return `₹${inr.format(Math.round(Number(n) || 0))}`;
+  const value = Math.round((Number(n) || 0) * 100) / 100;
+  return `₹${(Number.isInteger(value) ? whole : paise).format(value)}`;
 }

@@ -18,6 +18,7 @@ const path = require("path");
 const fs = require("fs");
 const { randomUUID } = require("crypto");
 const { stockQuantity } = require("../services/units");
+const { roundMoney } = require("../services/money");
 
 const USE_PG = !process.env.DB_FILE;
 
@@ -71,7 +72,7 @@ function shapeTransaction(row) {
     shop_id: row.shop_id,
     customer_phone: row.customer_phone,
     items,
-    total_amount: num(row.total_amount) ?? 0,
+    total_amount: roundMoney(num(row.total_amount) ?? 0),
     status: row.status,
     payment_status: row.payment_status,
     bill_image_path: row.bill_image_path,
@@ -80,6 +81,8 @@ function shapeTransaction(row) {
     delivery_status: row.delivery_status || "none",
   };
 }
+
+const sumLines = (items) => roundMoney((items || []).reduce((sum, i) => sum + (i.line_total || 0), 0));
 
 // A finalized bill is frozen: its items, total and stock movement are settled.
 // Corrections are a separate, explicit feature — not a silent edit.
@@ -239,7 +242,7 @@ const pgImpl = {
   },
 
   async createTransaction({ shop_id, items }) {
-    const total = (items || []).reduce((sum, i) => sum + (i.line_total || 0), 0);
+    const total = sumLines(items);
     const rows = await query(
       `INSERT INTO transactions (transaction_id, shop_id, items, total_amount)
        VALUES ($1,$2,$3,$4) RETURNING *`,
@@ -254,10 +257,10 @@ const pgImpl = {
     const rows = await query(
       `UPDATE transactions
           SET items = items || $2::jsonb,
-              total_amount = COALESCE((
+              total_amount = ROUND(COALESCE((
                 SELECT SUM(COALESCE((e->>'line_total')::numeric, 0))
                   FROM jsonb_array_elements(items || $2::jsonb) e
-              ), 0)
+              ), 0), 2)
         WHERE transaction_id = $1 AND finalized_at IS NULL
       RETURNING *`,
       [transaction_id, JSON.stringify(items || [])]
@@ -273,14 +276,14 @@ const pgImpl = {
           SET items = jsonb_set(
                 jsonb_set(items, ARRAY[$2::text, 'price'], to_jsonb($3::numeric)),
                 ARRAY[$2::text, 'line_total'],
-                to_jsonb((items->$2::int->>'quantity')::numeric * $3::numeric)
+                to_jsonb(ROUND((items->$2::int->>'quantity')::numeric * $3::numeric, 2))
               ),
-              total_amount = COALESCE((
+              total_amount = ROUND(COALESCE((
                 SELECT SUM(CASE WHEN ordinal = $2::bigint + 1
-                  THEN (item->>'quantity')::numeric * $3::numeric
+                  THEN ROUND((item->>'quantity')::numeric * $3::numeric, 2)
                   ELSE COALESCE((item->>'line_total')::numeric, 0) END)
                 FROM jsonb_array_elements(items) WITH ORDINALITY AS lines(item, ordinal)
-              ), 0)
+              ), 0), 2)
         WHERE transaction_id = $1
           AND finalized_at IS NULL
           AND $2::int < jsonb_array_length(items)
@@ -298,7 +301,7 @@ const pgImpl = {
   // each compute their edit from the same bill; without this guard the second
   // write would silently undo the first.
   async replaceItems(transaction_id, items, expected) {
-    const total = items.reduce((sum, i) => sum + (i.line_total || 0), 0);
+    const total = sumLines(items);
     const rows = await query(
       `UPDATE transactions SET items = $2::jsonb, total_amount = $4
         WHERE transaction_id = $1 AND finalized_at IS NULL AND items = $3::jsonb
@@ -569,7 +572,7 @@ const lowdbImpl = (() => {
         shop_id,
         customer_phone: null,
         items,
-        total_amount: items.reduce((sum, i) => sum + (i.line_total || 0), 0),
+        total_amount: sumLines(items),
         status: "draft",
         payment_status: "paid",
         bill_image_path: null,
@@ -589,7 +592,7 @@ const lowdbImpl = (() => {
       if (!txn) throw new Error("Transaction not found");
       if (txn.finalized_at) throw new BillFrozenError();
       txn.items.push(...items);
-      txn.total_amount = txn.items.reduce((sum, i) => sum + (i.line_total || 0), 0);
+      txn.total_amount = sumLines(txn.items);
       await save();
       return txn;
     },
@@ -604,8 +607,8 @@ const lowdbImpl = (() => {
       const item = txn.items[item_index];
       if (!item) throw new Error("Item not found at that index");
       item.price = price;
-      item.line_total = item.quantity * price;
-      txn.total_amount = txn.items.reduce((sum, i) => sum + (i.line_total || 0), 0);
+      item.line_total = roundMoney(item.quantity * price);
+      txn.total_amount = sumLines(txn.items);
       await save();
       return txn;
     },
@@ -618,7 +621,7 @@ const lowdbImpl = (() => {
       if (txn.finalized_at) throw new BillFrozenError();
       if (JSON.stringify(txn.items) !== JSON.stringify(expected)) throw itemsChangedError();
       txn.items = items;
-      txn.total_amount = items.reduce((sum, i) => sum + (i.line_total || 0), 0);
+      txn.total_amount = sumLines(items);
       await save();
       return txn;
     },

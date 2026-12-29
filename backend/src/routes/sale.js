@@ -17,6 +17,7 @@ const { dailyReport, toISTDate } = require("../services/report");
 const voice = require("../services/voiceVerify");
 const { replayGuard } = require("../middleware/replay");
 const { stockQuantity } = require("../services/units");
+const { roundMoney, formatMoney } = require("../services/money");
 const { rateLimit, concurrency, lockout, clientIp } = require("../middleware/limits");
 
 // ---------------------------------------------------------------------------
@@ -168,7 +169,7 @@ function toStoredItem(p) {
     // The parser guarantees price is PER UNIT, never a lot total, so this
     // multiplication is right for weighed goods too: "₹50 ka 2 kilo namak"
     // is ₹50 per kilo = ₹100.
-    line_total: p.price != null ? p.quantity * p.price : null,
+    line_total: p.price != null ? roundMoney(p.quantity * p.price) : null,
   };
 }
 
@@ -526,7 +527,7 @@ async function deliverBill({ transaction, shop }) {
     const result = await sendBillOnWhatsApp({
       phone: transaction.customer_phone,
       billImagePath,
-      totalAmount: transaction.total_amount,
+      totalAmount: formatMoney(transaction.total_amount),
       shopName: shop.shop_name,
     });
     const status = result.status === "simulated" ? "simulated" : "sent";
@@ -844,6 +845,12 @@ function validateProduct(body) {
       return "purchase_price must be a number >= 0";
     }
   }
+  for (const field of ["stock_qty", "min_stock_level"]) {
+    const value = body[field];
+    if (value == null || value === "") continue;
+    const n = typeof value === "number" || typeof value === "string" ? Number(value) : NaN;
+    if (!Number.isFinite(n) || n < 0) return `${field} must be a number >= 0`;
+  }
   return null;
 }
 
@@ -1075,8 +1082,10 @@ router.get("/customers", async (req, res) => {
       purchases: 0,
       last_purchase: t.finalized_at || t.created_at,
     };
-    agg.total_spent += t.total_amount || 0;
-    if (t.payment_status === "credit") agg.credit_outstanding += t.total_amount || 0;
+    agg.total_spent = roundMoney(agg.total_spent + (t.total_amount || 0));
+    if (t.payment_status === "credit") {
+      agg.credit_outstanding = roundMoney(agg.credit_outstanding + (t.total_amount || 0));
+    }
     agg.purchases += 1;
     const soldAt = t.finalized_at || t.created_at;
     if (new Date(soldAt) > new Date(agg.last_purchase)) agg.last_purchase = soldAt;

@@ -11,6 +11,7 @@ function toISTDate(iso) {
 }
 
 const { stockQuantity } = require("./units");
+const { roundMoney } = require("./money");
 
 /**
  * dailyReport({ transactions, products, date }) -> the day's summary
@@ -63,7 +64,12 @@ function dailyReport({ transactions, products, date }) {
     }
   }
 
+  totalSales = roundMoney(totalSales);
+  totalCost = roundMoney(totalCost);
+  knownCostSales = roundMoney(knownCostSales);
+
   const bestSellers = [...byProduct.values()]
+    .map((p) => ({ ...p, quantity: Math.round(p.quantity * 1000) / 1000, revenue: roundMoney(p.revenue) }))
     .sort((a, b) => b.quantity - a.quantity)
     .slice(0, 5);
 
@@ -83,14 +89,14 @@ function dailyReport({ transactions, products, date }) {
     transactions: sold.length,
     total_sales: totalSales,
     total_cost: totalCost,
-    total_profit: knownCostSales - totalCost,
+    total_profit: roundMoney(knownCostSales - totalCost),
     profit_basis: "known_cost_items",
     known_cost_sales: knownCostSales,
-    missing_cost_sales: totalSales - knownCostSales,
+    missing_cost_sales: roundMoney(totalSales - knownCostSales),
     cost_coverage: totalSales > 0 ? knownCostSales / totalSales : null,
     unknown_cost_items: unknownCostItems,
     best_sellers: bestSellers,
-    outstanding_credit: outstandingCredit,
+    outstanding_credit: roundMoney(outstandingCredit),
     low_stock: lowStock,
   };
 }

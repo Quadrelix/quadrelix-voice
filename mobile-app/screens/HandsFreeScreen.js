@@ -23,7 +23,7 @@ import { useTapToTalk } from '../services/useTapToTalk';
 import { errorMessage } from '../services/errorMessage';
 import { isVoiceAllowed } from '../services/voiceResponse';
 import { BASE_URL, verifyAndTranscribeAudio, sendUtterance, finalizeBill, sendBill, getTransaction, getVoiceStatus } from '../services/api';
-import { colors, shadow, shadowStrong } from '../theme';
+import { colors, shadow, shadowStrong, money } from '../theme';
 import { Ionicons } from '@expo/vector-icons';
 import { useI18n } from '../services/i18n';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -648,7 +648,7 @@ export default function HandsFreeScreen() {
               </Text>
             </View>
             {item.price != null
-              ? <Text style={st.itemTotal}>{'\u20B9'}{item.line_total}</Text>
+              ? <Text style={st.itemTotal}>{money(item.line_total)}</Text>
               : <Text style={st.missingPrice}>{t('handsfree.noPrice')}</Text>}
           </View>
         )}
@@ -657,7 +657,7 @@ export default function HandsFreeScreen() {
       {items.length > 0 && (
         <View style={st.totalRow}>
           <Text style={st.totalLabel}>{t('handsfree.total')}</Text>
-          <Text style={st.totalAmount}>{'\u20B9'}{total}</Text>
+          <Text style={st.totalAmount}>{money(total)}</Text>
         </View>
       )}
 
