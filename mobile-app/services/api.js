@@ -104,10 +104,14 @@ export async function getTransaction(transactionId) {
 // One sentence the app overheard, whatever was in it. The backend pulls out a
 // phone number if there is one, parses the rest as sale items, and tells us in
 // `ready_to_send` whether this bill can go out. See backend/README.md.
-export async function sendUtterance(text, transactionId) {
+// utteranceId: send the same one again to retry, and the server will not add the
+// item twice. knownPhone: the number already heard for this bill.
+export async function sendUtterance(text, transactionId, { utteranceId, knownPhone } = {}) {
   const res = await api.post("/api/utterance", {
     text,
     transaction_id: transactionId,
+    utterance_id: utteranceId,
+    known_phone: knownPhone || undefined,
   });
   return res.data; // { transaction, parsed_items, filled_price_count, missing_price_count, detected_phone, ready_to_send, parse_error? }
 }

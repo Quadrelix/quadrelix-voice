@@ -1,6 +1,8 @@
 // Applies what interpretUtterance decided to a bill. Pure, so a wrong edit is
 // reproducible in a test instead of only on a customer's receipt.
 
+const { intoLineUnit } = require("./units");
+
 /**
  * applyActions(items, actions, toStored) -> { items, changes }
  *
@@ -45,8 +47,12 @@ function applyActions(items, actions, toStored) {
       continue;
     }
 
-    if (action.quantity != null) line.quantity = action.quantity;
-    if (action.unit) line.unit = action.unit;
+    if (action.quantity != null && action.price == null && line.price != null) {
+      Object.assign(line, intoLineUnit(line, action.quantity, action.unit));
+    } else {
+      if (action.quantity != null) line.quantity = action.quantity;
+      if (action.unit) line.unit = action.unit;
+    }
     if (action.price != null) line.price = action.price;
     // line_total follows whatever quantity and price are now. A line that still
     // has no price keeps a null total, which is what blocks sending the bill.

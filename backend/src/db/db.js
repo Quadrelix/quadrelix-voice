@@ -17,6 +17,7 @@
 const path = require("path");
 const fs = require("fs");
 const { randomUUID } = require("crypto");
+const { stockQuantity } = require("../services/units");
 
 const USE_PG = !process.env.DB_FILE;
 
@@ -368,7 +369,7 @@ const pgImpl = {
         await client.query(
           `UPDATE products SET stock_qty = GREATEST(0, COALESCE(stock_qty,0) - $3)
             WHERE product_id = $1 AND shop_id = $2`,
-          [item.product_id, txn.shop_id, item.quantity || 0]
+          [item.product_id, txn.shop_id, stockQuantity(item)]
         );
       }
       return { transaction: txn, already_finalized: false };
@@ -662,7 +663,8 @@ const lowdbImpl = (() => {
           (p) => p.product_id === item.product_id && (p.shop_id || "shop_1") === txn.shop_id
         );
         if (product) {
-          product.stock_qty = Math.max(0, (product.stock_qty || 0) - (item.quantity || 0));
+          const left = (product.stock_qty || 0) - stockQuantity(item);
+          product.stock_qty = Math.max(0, Math.round(left * 1000) / 1000);
         }
       }
       await save();

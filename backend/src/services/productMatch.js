@@ -8,6 +8,8 @@
 // price just makes the shopkeeper say the number out loud. Every tier below
 // keeps that bias.
 
+const { toBase } = require("./units");
+
 const normalize = (s) =>
   String(s || "")
     .toLowerCase()
@@ -73,6 +75,14 @@ function findCatalogMatch(products, { product, brand } = {}) {
  * the item's price null — the shopkeeper says the number at billing time.
  * The match still counts as catalog-linked, just not as price-filled.
  */
+function fillCataloguePrice(item, match) {
+  if (item.price != null || match.selling_price == null) return false;
+  // The catalogue price is per base unit: bill "250 gram" as 0.25 kilo.
+  Object.assign(item, toBase(item.quantity, item.unit));
+  item.price = match.selling_price;
+  return true;
+}
+
 function autoFillPrices(parsedItems, products) {
   const items = Array.isArray(parsedItems) ? parsedItems : [];
   let filled = 0;
@@ -81,10 +91,7 @@ function autoFillPrices(parsedItems, products) {
     if (!match) continue;
     item.product_id = match.product_id;
     item.purchase_price = match.purchase_price ?? null;
-    if (item.price == null && match.selling_price != null) {
-      item.price = match.selling_price;
-      filled++;
-    }
+    if (fillCataloguePrice(item, match)) filled++;
   }
   return filled;
 }
@@ -117,10 +124,7 @@ function linkToCatalog(addActions, products) {
     action.product = match.name;
     action.product_id = match.product_id;
     action.purchase_price = match.purchase_price ?? null;
-    if (action.price == null && match.selling_price != null) {
-      action.price = match.selling_price;
-      filled++;
-    }
+    if (fillCataloguePrice(action, match)) filled++;
   }
 
   return filled + autoFillPrices(rest, list);
