@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import { useAudioRecording } from "../services/useAudioRecording";
 import { confirmContact, transcribeAudio } from "../services/api";
+import { money } from '../theme';
 
 export default function ConfirmContactScreen({ route, navigation }) {
   const { transactionId, total } = route.params;
@@ -56,7 +57,7 @@ export default function ConfirmContactScreen({ route, navigation }) {
   return (
     <View style={styles.container}>
       <Text style={styles.title}>Customer ka Number</Text>
-      <Text style={styles.subtitle}>Total: ₹{total}</Text>
+      <Text style={styles.subtitle}>Total: {money(total)}</Text>
 
       <TextInput
         style={styles.input}

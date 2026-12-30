@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import { useAudioRecording } from "../services/useAudioRecording";
 import { parseItem, transcribeAudio, updateItemPrice as apiUpdateItemPrice } from "../services/api";
+import { money } from '../theme';
 
 export default function RecordSaleScreen({ navigation }) {
   const { isRecording, error: recError, start, stop } = useAudioRecording();
@@ -123,7 +124,7 @@ export default function RecordSaleScreen({ navigation }) {
               {item.unit ? ` ${item.unit}` : ""}
             </Text>
             {item.price != null ? (
-              <Text style={styles.itemPrice}>₹{item.line_total}</Text>
+              <Text style={styles.itemPrice}>{money(item.line_total)}</Text>
             ) : (
               <View style={styles.priceInputRow}>
                 <TextInput
@@ -145,7 +146,7 @@ export default function RecordSaleScreen({ navigation }) {
         }
       />
 
-      {items.length > 0 && <Text style={styles.totalText}>Total: ₹{total}</Text>}
+      {items.length > 0 && <Text style={styles.totalText}>Total: {money(total)}</Text>}
 
       <TextInput
         style={styles.input}

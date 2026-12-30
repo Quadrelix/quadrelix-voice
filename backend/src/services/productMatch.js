@@ -24,9 +24,10 @@ const words = (s) => normalize(s).split(" ").filter(Boolean);
  *
  * Tier 1 — exact name. Several products sharing a name is normal (same soap,
  * different brands); brand words disambiguate when they were spoken.
- * Tier 2 — one name's words sit inside the other's: "namak" matches a catalog
- * "Tata Namak" (the brand word counts as part of the name here). Unique hit
- * wins; two or more hits is ambiguous -> null.
+ * Tier 2 — every spoken word is part of the catalog name: "namak" matches a
+ * catalog "Tata Namak" (the brand word counts as part of the name here). Unique
+ * hit wins; two or more hits is ambiguous -> null. Never the other way round:
+ * "aam papad" is not "Aam", and an extra spoken word means another product.
  */
 function findCatalogMatch(products, { product, brand } = {}) {
   if (!product || !Array.isArray(products) || !products.length) return null;
@@ -48,15 +49,14 @@ function findCatalogMatch(products, { product, brand } = {}) {
   const exact = products.filter((p) => normalize(p.name) === query && brandOk(p));
   if (exact.length === 1) return exact[0];
 
-  // Tier 2 — one side's words all sit inside the other's ("namak" finds
+  // Tier 2 — the spoken words all sit inside the catalog name ("namak" finds
   // "Tata Namak"). Unique hit wins; two or more is ambiguous -> null.
   const subset = products.filter((p) => {
     if (!brandOk(p)) return false;
     const pWords = [...words(p.name), ...words(p.brand)];
     if (!pWords.length || !queryWords.length) return false;
     const pSet = new Set(pWords);
-    const qSet = new Set(queryWords);
-    return queryWords.every((w) => pSet.has(w)) || pWords.every((w) => qSet.has(w));
+    return queryWords.every((w) => pSet.has(w));
   });
   if (subset.length === 1) return subset[0];
   return null; // ambiguous, or nothing matched

@@ -37,6 +37,10 @@ const EMPTY_FORM = {
   purchase_price: '', selling_price: '', stock_qty: '', min_stock_level: '',
 };
 
+const NUMBER_FIELDS = ['purchase_price', 'selling_price', 'stock_qty', 'min_stock_level'];
+// Digits with an optional decimal part. "12 kg" or "1,000" must not turn into 0.
+const PLAIN_NUMBER = /^(\d+(\.\d*)?|\.\d+)$/;
+
 export default function ProductsScreen() {
   const navigation = useNavigation();
   const { t } = useI18n();
@@ -50,6 +54,7 @@ export default function ProductsScreen() {
   const [editingId, setEditingId] = useState(null); // null = create mode
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
+  const [badFields, setBadFields] = useState([]);
 
   const reload = useCallback(async () => {
     setError(null);
@@ -87,6 +92,7 @@ export default function ProductsScreen() {
 
   function openForm(product) {
     setError(null);
+    setBadFields([]);
     setEditingId(product?.product_id ?? null);
     setForm(
       product
@@ -109,6 +115,15 @@ export default function ProductsScreen() {
       setError(t('products.nameRequired'));
       return;
     }
+    const typed = {};
+    for (const field of NUMBER_FIELDS) typed[field] = form[field].trim();
+    const bad = NUMBER_FIELDS.filter((f) => typed[f] !== '' && !PLAIN_NUMBER.test(typed[f]));
+    setBadFields(bad);
+    if (bad.length) {
+      setError(null);
+      return;
+    }
+    const number = (field, blank) => (typed[field] === '' ? blank : Number(typed[field]));
     setSaving(true);
     setError(null);
     try {
@@ -118,10 +133,10 @@ export default function ProductsScreen() {
         name: form.name.trim(),
         brand: form.brand.trim() || null,
         category: form.category.trim() || null,
-        purchase_price: form.purchase_price === '' ? null : Number(form.purchase_price),
-        selling_price: form.selling_price === '' ? null : Number(form.selling_price),
-        stock_qty: form.stock_qty === '' ? 0 : Number(form.stock_qty),
-        min_stock_level: form.min_stock_level === '' ? null : Number(form.min_stock_level),
+        purchase_price: number('purchase_price', null),
+        selling_price: number('selling_price', null),
+        stock_qty: number('stock_qty', 0),
+        min_stock_level: number('min_stock_level', null),
       };
       if (editingId) await updateProduct(editingId, payload);
       else await createProduct(payload);
@@ -291,11 +306,13 @@ export default function ProductsScreen() {
                 <Text style={s.label}>{t('products.purchase')}</Text>
                 <TextInput style={s.input} value={form.purchase_price} keyboardType="numeric"
                   onChangeText={(v) => setForm({ ...form, purchase_price: v })} />
+                {badFields.includes('purchase_price') && <Text style={s.errorText}>{t('products.badNumber')}</Text>}
               </View>
               <View style={s.inputHalf}>
                 <Text style={s.label}>{t('products.selling')}</Text>
                 <TextInput style={s.input} value={form.selling_price} keyboardType="numeric"
                   onChangeText={(v) => setForm({ ...form, selling_price: v })} />
+                {badFields.includes('selling_price') && <Text style={s.errorText}>{t('products.badNumber')}</Text>}
               </View>
             </View>
 
@@ -304,11 +321,13 @@ export default function ProductsScreen() {
                 <Text style={s.label}>{t('products.stockQty')}</Text>
                 <TextInput style={s.input} value={form.stock_qty} keyboardType="numeric"
                   onChangeText={(v) => setForm({ ...form, stock_qty: v })} />
+                {badFields.includes('stock_qty') && <Text style={s.errorText}>{t('products.badNumber')}</Text>}
               </View>
               <View style={s.inputHalf}>
                 <Text style={s.label}>{t('products.minStock')}</Text>
                 <TextInput style={s.input} value={form.min_stock_level} keyboardType="numeric"
                   onChangeText={(v) => setForm({ ...form, min_stock_level: v })} />
+                {badFields.includes('min_stock_level') && <Text style={s.errorText}>{t('products.badNumber')}</Text>}
               </View>
             </View>
 

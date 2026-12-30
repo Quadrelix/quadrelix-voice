@@ -2,6 +2,7 @@
 // reproducible in a test instead of only on a customer's receipt.
 
 const { intoLineUnit } = require("./units");
+const { roundMoney, formatMoney } = require("./money");
 
 /**
  * applyActions(items, actions, toStored) -> { items, changes }
@@ -56,7 +57,7 @@ function applyActions(items, actions, toStored) {
     if (action.price != null) line.price = action.price;
     // line_total follows whatever quantity and price are now. A line that still
     // has no price keeps a null total, which is what blocks sending the bill.
-    line.line_total = line.price != null ? line.quantity * line.price : null;
+    line.line_total = line.price != null ? roundMoney(line.quantity * line.price) : null;
     changes.push({
       op: "update",
       product_name: line.product_name,
@@ -81,7 +82,7 @@ const money = (n) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 10
  */
 function describeChanges(changes) {
   const parts = (changes || []).map((c) => {
-    const priced = c.price != null ? ` x ₹${money(c.price)}` : "";
+    const priced = c.price != null ? ` x ₹${formatMoney(c.price)}` : "";
     if (c.op === "remove") return `${c.product_name} hata diya`;
     if (c.op === "update") return `${c.product_name}: ${money(c.quantity)}${priced}`;
     return `${c.product_name} ${money(c.quantity)}${priced} jod diya`;

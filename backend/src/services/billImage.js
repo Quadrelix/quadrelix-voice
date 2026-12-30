@@ -14,6 +14,7 @@
 // Skia picks Regular vs Bold from the weight in ctx.font. They also cover
 // Latin, digits and ₹, so one family renders "साड़ी x2 = ₹600" in a single run.
 
+const { formatMoney } = require("./money");
 const { createCanvas, loadImage, GlobalFonts } = require("@napi-rs/canvas");
 const path = require("path");
 const fs = require("fs");
@@ -265,7 +266,7 @@ function drawCentered(ctx, text, y) {
 function money(amount) {
   // A missing price is shown as a dash rather than "₹null" — the parser leaves
   // price null when the shopkeeper didn't say one.
-  return amount === null || amount === undefined ? "—" : `₹${amount}`;
+  return amount === null || amount === undefined ? "—" : `₹${formatMoney(amount)}`;
 }
 
 // "2 kilo" for weighed goods, plain "2" for counted ones. The unit lives in its
