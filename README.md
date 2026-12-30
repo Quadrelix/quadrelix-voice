@@ -1,216 +1,217 @@
-# BizMate AI — Voice Billing for Indian Shops
+# Vyas Voice
 
-Voice-first billing app: shopkeeper **bolta hai**, app sale bana deti hai,
-bill (PNG + UPI QR) banti hai aur WhatsApp pe jaati hai. Plus product catalog,
-automatic profit calculation, daily report, customers (udaar) — sab voice ya
-few taps me.
+Voice billing for Indian shops. The shopkeeper says the items and the customer's
+number, and the app makes a bill with a UPI payment QR, ready to send on WhatsApp.
+
+The app works in Hindi and English, on Android.
+
+**New here?** Follow [Set up the project](#set-up-the-project),
+[Try the app](#try-the-app) and [Contribute](#contribute), in that order.
+
+## What it does
+
+- **Voice billing:** add, correct or remove items by speaking.
+- **Bills:** a bill image with a UPI QR code, shared on WhatsApp.
+- **Products:** prices, stock and low-stock alerts.
+- **Customers:** purchase history and credit (udhaar) for each phone number.
+- **Reports:** daily sales, estimated profit and best sellers.
+- **Voice Lock (optional):** only the shop owner's voice can add items to a bill.
+
+## How it works
 
 ```
-backend/       Node.js + Express API  (PostgreSQL; tests use a temp JSON file)
-mobile-app/    React Native (Expo SDK 54) app — Expo Go ya EAS APK
-voice-service/ Python FastAPI — speaker verification (Voice Lock)
+Phone (mobile-app)  -->  Server (backend)  -->  Speech to text (Sarvam)
+                                           -->  Understands the sentence (Gemini)
+                                           -->  Saves the sale and makes the bill
 ```
 
----
+| Folder | What it contains | Work here to change |
+|---|---|---|
+| `mobile-app/` | Android app (React Native, Expo SDK 54) | Screens, buttons, app text |
+| `backend/` | API server (Node.js, Express, PostgreSQL) | Billing, prices, stock, reports |
+| `voice-service/` | Voice Lock service (Python, FastAPI) | Speaker checking (optional) |
+| `landing/` | Website | The public web page |
+| `docs/` | Team guides | |
 
-## Quick Start (laptop pe run karne ke liye)
+## Set up the project
 
-> Zaroorat hai: **Node.js 18+** (recommended 22), aur mobile ke liye **Expo Go**
-> app apne Android phone pe (Play Store se, free).
+The commands are for Windows PowerShell. On macOS or Linux, use `cp` instead of
+`Copy-Item`, and `export NAME=value` instead of `$env:NAME="value"`.
 
-### 1. Backend (pehle ye karo)
+### 1. Install the tools
 
-```bash
+- [Git](https://git-scm.com/downloads)
+- [Node.js](https://nodejs.org) 22 or newer
+- **Expo Go** on an Android phone, from the Play Store
+
+You don't need PostgreSQL, Python or Android Studio to start.
+
+### 2. Get the code
+
+If you are not a member of the team, click **Fork** on GitHub first and use the address
+of your fork below.
+
+```powershell
+git clone https://github.com/Quadrelix/quadrelix-voice.git
+cd quadrelix-voice
+```
+
+### 3. Start the backend
+
+Open a PowerShell window in the `quadrelix-voice` folder.
+
+```powershell
 cd backend
-npm install
-cp .env.example .env    # Windows: copy .env.example .env
-npm test                # optional — 100 tests, offline, koi API key nahi chahiye
+npm ci
+Copy-Item .env.example .env
 npm start
 ```
 
-Server chala to: `http://localhost:3000` pe "AI Business Assistant backend is
-running" milega. **Bina kisi API key ke sab basic flows kaam karte hain** —
-parsing offline regex parser se hota hai aur WhatsApp "simulated" mode me
-(console me log hota hai, asli send nahi).
+Keep this window open. Next time, you only need `cd backend` and `npm start`.
 
-**API keys kahan lagti hain (`backend/.env`):**
+**Check it:** open <http://localhost:3000/health> in a browser. You should see `"ok":true`.
 
-| Key | Kya karta hai | Chahiye kya? |
-|---|---|---|
-| `GEMINI_API_KEY` | Smart Hinglish item parsing (multi-item) | Optional — khaali chhodo to offline parser |
-| `SARVAM_API_KEY` | Voice recording → text (STT) | **Voice ke liye zaroori** — [sarvam.ai](https://www.sarvam.ai) free key |
-| `WHATSAPP_PROVIDER` / Twilio | Asli WhatsApp send | Optional — khaali to simulated |
+**To use your voice,** you also need a free key from [Sarvam](https://www.sarvam.ai).
+Add your keys to `backend/.env`, then stop the backend with Ctrl+C and start it again.
 
-### 2. Mobile app
+| Key | Needed for |
+|---|---|
+| `SARVAM_API_KEY` | Turning speech into text. The mic does not work without it. |
+| `GEMINI_API_KEY` | Better understanding of sentences and corrections. Optional. |
 
-```bash
+### 4. Create a test shop
+
+Open a second PowerShell window and run:
+
+```powershell
+$shop = Invoke-RestMethod http://localhost:3000/api/admin/shops -Method Post -Headers @{Authorization="Bearer dev-admin"} -ContentType "application/json" -Body '{"shop_name":"Test Shop"}'
+$shop.shop.shop_code
+```
+
+This prints a 6-character **shop code**. You need it to log in.
+
+### 5. Start the app
+
+Connect the phone and the laptop to the same Wi-Fi. Run `ipconfig` and note the Wi-Fi
+**IPv4 Address**.
+
+Open a third PowerShell window in the `quadrelix-voice` folder. Replace `192.168.1.5`
+with your address:
+
+```powershell
 cd mobile-app
-npm install
-npx expo start
+npm ci
+$env:EXPO_PUBLIC_API_URL="http://192.168.1.5:3000"
+npx expo start --go --clear
 ```
 
-Expo terminal me QR code dikhega. **Phone ko laptop ke usi Wi-Fi pe** rakho,
-Expo Go me QR scan karo. (Expo Go install: Play Store → "Expo Go" → free.)
+Scan the QR code with Expo Go.
 
-**Mobile app ka ek hi important change** — apne laptop ka IP address:
+> **Important:** set `EXPO_PUBLIC_API_URL` every time you open a new window. Without it,
+> the app uses the live server with real shop data.
 
-`mobile-app/services/api.js` me:
+## Try the app
 
-```js
-export const BASE_URL = "http://<YOUR-LAPTOP-IP>:3000";
+1. **Log in** with your shop code, any shop name, and a 10-digit mobile number that
+   starts with 6, 7, 8 or 9.
+2. **Add a product:** open Products, tap Add Product, and enter a name, price and stock.
+3. **Make a bill:** tap the mic and say "2 soaps 10 rupees".
+4. **Say the customer's number:** "number 98765 43210".
+5. **Send it:** after the countdown, the bill is ready to share on WhatsApp.
+6. **See the results** in Customers and Reports.
+
+To change the language, tap the round button at the top right of Home.
+
+**No Sarvam key?** Test billing with text instead, in the window from step 4:
+
+```powershell
+$headers = @{"X-Shop-Code"=$shop.shop.shop_code}
+Invoke-RestMethod http://localhost:3000/api/utterance -Method Post -Headers $headers -ContentType "application/json" -Body '{"text":"2 soap 10 rupees"}'
 ```
 
-Apna laptop IP nikalne ke liye:
-- Windows: `ipconfig` → Wi-Fi ka `IPv4 Address`
-- Phone aur laptop same Wi-Fi pe hone chahiye, warna app backend nahi milega
+## Common problems
 
-> 💡 IP change hua to sirf `api.js` me ye ek line badlo aur app reload karo.
-> `10.157.20.161` jaisa static IP nahi hota — har Wi-Fi pe badalta hai.
-
----
-
-## App me kya-kya hai
-
-| Screen | Kya karta hai |
+| Problem | What to do |
 |---|---|
-| **Home** | Dashboard — aaj ki sale/profit, recent sales, low stock, quick actions |
-| **Mic (center)** | Voice billing — "2 Dettol sabun 10 rupay" bolo, number bolo, bill ready |
-| **Products** | Catalog — add/edit products, purchase/selling price, stock, min-stock |
-| **Customers** | Phone se customer history, udaar (credit) outstanding |
-| **Reports** (More) | Aaj ka profit, sales/cost, best sellers, stock kam |
+| The phone can't connect | Open `http://<your-ip>:3000/health` in the phone's browser. If it doesn't load, use the same Wi-Fi on both devices and allow Node.js in Windows Firewall. Some college and office networks block this; use a mobile hotspot. |
+| "Code not found" | The app is using another server, or the shop doesn't exist there. Set `EXPO_PUBLIC_API_URL`, restart Expo, and use the code from step 4. |
+| It stopped working after changing Wi-Fi | Your IP address changed. Run `ipconfig` and set the new address. |
+| Expo Go says the project is not compatible | Install the Expo Go version for SDK 54 from [expo.dev/go](https://expo.dev/go). |
+| The mic records, but no item is added | Add `SARVAM_API_KEY` to `backend/.env` and restart the backend. |
+| You want to start with empty data | Stop the backend, delete `backend/dev-db.json`, and start it again. |
 
-### Voice billing ka flow
+## Contribute
 
-1. Home pe mic dabao (ya bottom center mic)
-2. Bolo: *"2 Dettol sabun"* — items list me aa jate hain
-3. Catalog me price hai to auto-fill ho jata hai; nahi hai to *"10 rupay"* bolo
-4. Number bolo: *"number 9876543210"* — 3 second countdown, bill ban ke jata hai
-5. WhatsApp pe bhejne ka button (ya "Server se bhejein")
+### 1. Choose something to work on
 
-> **Shor-safe mode:** dukaan me music/noise ho to mic sirf tab record karta hai
-> jab tum dabate ho. Header me "🛡 Shor-safe" / "🎧 Auto" se mode badlo.
+Look at the [open issues](https://github.com/Quadrelix/quadrelix-voice/issues). Comment on
+the one you want so nobody else starts it. If you found a new problem, open an issue first.
 
----
+### 2. Create a branch
 
-## Voice Lock (speaker verification)
+Always start from the latest `main`:
 
-Only the shop owner's voice should reach billing. A customer, family member,
-TV or radio must never add an item, a price, or a phone number.
-
-**How it works:** the owner records 5 short clips once (app → Home → Voice Lock
-card). The Python `voice-service/` turns each clip into a 192-dim voice
-fingerprint (SpeechBrain ECAPA-TDNN). Every billing utterance is fingerprinted
-the same way and compared with the owner's profile — below the threshold, the
-clip is dropped before it ever reaches Sarvam.
-
-```
-phone → Node :3000 → Python :8000 (verify) → Sarvam STT
+```powershell
+git switch main
+git pull
+git switch -c fix/short-name
 ```
 
-The phone never talks to port 8000; only the backend does.
+Start the name with `fix/` for a bug, `feat/` for a feature, or `docs/` for documentation.
 
-**Run it:** `start-all.cmd` at the repo root starts the voice service, the
-backend and (if configured) ngrok. First-time Python setup:
+### 3. Make the change and test it
 
-```bash
-cd voice-service
-python -m venv .venv
-.venv\Scripts\pip install -r requirements.txt
-```
+- Make one change per branch.
+- App text goes in `mobile-app/i18n/strings/`, in both Hindi and English.
+- For a bug in the backend, add a test in `backend/test/`.
 
-**Modes** (`backend/.env` → `VOICE_LOCK_MODE`):
+Run the checks for the part you changed, from the `quadrelix-voice` folder:
 
-| Mode | Behaviour |
-|---|---|
-| `off` (default) | Exactly like before — everything is transcribed |
-| `shadow` | Verifies and logs every score, never blocks — use this for a week of real data |
-| `enforce` | Blocks audio that isn't the owner |
-
-Also needed in `backend/.env`: `VOICE_SERVICE_TOKEN` (same value in the
-service's environment) and `VOICE_ADMIN_PIN` (reset / re-enroll).
-If the voice service is down, billing keeps working (fail-open) and the app
-shows a "Voice Lock off" badge. Full runbook:
-[docs/SPEAKER_VERIFICATION_ROADMAP.md](docs/SPEAKER_VERIFICATION_ROADMAP.md).
-
-> ⚠️ `voice-service/embeddings.json` is biometric data. It is git-ignored and
-> must never be committed or shared.
-
----
-
-## Backend API (test ke liye handy)
-
-Har shop-wali request me dukaan ka code chahiye (`X-Shop-Code` header, ya
-`?shop_code=`). Bina code ke 401, galat code pe 404 (aur baar-baar galat code pe
-429 lockout). Ek shop doosre shop ki transaction/bill nahi dekh ya badal sakta.
-Local debugging me purana demo shop chahiye to `ALLOW_LEGACY_SHOP=1` set karo.
-Naya shop: `POST /api/admin/shops` (`ADMIN_TOKEN` ke saath).
-
-```bash
-# Naya product (selling price OPTIONAL — kuch products ka fixed rate nahi hota)
-curl -X POST http://localhost:3000/api/products \
-  -H "X-Shop-Code: ABC123" -H "Content-Type: application/json" \
-  -d '{"name":"Aam","purchase_price":40,"stock_qty":10}'
-
-# Voice-utterance (items + number ek saath)
-curl -X POST http://localhost:3000/api/utterance \
-  -H "X-Shop-Code: ABC123" -H "Content-Type: application/json" \
-  -d '{"text":"2 aam 60 rupay number 9876543210"}'
-
-# Aaj ka report
-curl -H "X-Shop-Code: ABC123" http://localhost:3000/api/report/daily
-
-# Saare products
-curl -H "X-Shop-Code: ABC123" http://localhost:3000/api/products
-
-# Recent sales
-curl -H "X-Shop-Code: ABC123" "http://localhost:3000/api/transactions?limit=5"
-
-# Customers (udaar samet)
-curl -H "X-Shop-Code: ABC123" http://localhost:3000/api/customers
-```
-
----
-
-## Tests
-
-```bash
+```powershell
 cd backend
-npm test        # ~145 tests — offline, fast, koi API key nahi
-# Real PostgreSQL ke tests (finalize/rollback/locking) bhi chalane ke liye:
-TEST_DATABASE_URL=postgres://user:pass@localhost:5432/scratch_db npm test
-# CI (.github/workflows/backend.yml) ye hamesha Postgres ke saath chalata hai.
+npm test
 ```
 
-Tests kya cover karte hain: item parser (Hindi + English), phone number
-detection (Devanagari digits + English digit-words), catalog matching (kabhi
-galat price guess nahi karta), profit report (IST day boundary, udaar,
-unknown-cost), bill image generation, aur optional selling price.
-
----
-
-## Important files
-
-```
-backend/src/routes/sale.js        saare API endpoints
-backend/src/services/parser.js    text → sale items (offline regex + Gemini)
-backend/src/services/productMatch.js  catalog matching (conservative, no guessing)
-backend/src/services/report.js    daily report (IST) — profit, udaar, low stock
-backend/src/db/db.js              PostgreSQL data layer (finalizeSale = atomic sale completion)
-backend/src/app.js                Express app (limits, error handler); server.js sirf boot karta hai
-backend/src/middleware/limits.js  rate limit / concurrency / code-guess lockout
-mobile-app/screens/HomeScreen.js  dashboard
-mobile-app/screens/HandsFreeScreen.js  voice billing flow
-mobile-app/services/api.js        BASE_URL yahan badlo
+```powershell
+cd mobile-app
+node scripts/check-i18n.js
 ```
 
-> ⚠️ **`.env` kabhi commit mat karo** — secrets hain. Already `.gitignore` me hai.
-> `backend/src/db/data.json` (sirf test/legacy runtime data) bhi git se bahar hai.
+If you changed the app, also try it on a phone in both languages.
 
----
+### 4. Push it and open a pull request
 
-## Roadmap / status
+Run `git status` first and add only the files you meant to change.
 
-- ✅ MVP — voice billing, catalog, profit report, customers, share-sheet
-- 🔜 Speaker verification ("voice lock") — roadmap: `docs/SPEAKER_VERIFICATION_ROADMAP.md`
-- 🔜 Production — cloud deploy, multi-shop, real WhatsApp Business API:
-  `docs/PRODUCTION_ROADMAP.md`
+```powershell
+git add path/to/changed-file
+git commit -m "Short description of the change"
+git push -u origin fix/short-name
+```
+
+On GitHub, open a pull request into `main`. Include:
+
+- what you changed and why
+- `Fixes #123`, with your issue number
+- how you tested it, with a screenshot if a screen changed
+
+Wait for the checks to pass and for a teammate to review it.
+
+### Rules
+
+- **Never commit** `.env` files, API keys, shop codes or customer data.
+- **Test only with your own test shop,** never a real one.
+- **Ask before adding a package to the app.** Some packages need a new APK.
+- **Take care when merging.** App changes in `main` are sent to users' phones automatically.
+
+## Backend API
+
+Every shop request needs the shop code in the `X-Shop-Code` header, as in the text
+example above. The routes are in `backend/src/routes/`, and all settings are explained in
+`backend/.env.example`.
+
+## More guides
+
+- [Voice Lock service](voice-service/README.md)
+- [Automatic WhatsApp bills](docs/WHATSAPP_AUTOMATIC.md)
+- [Android builds](docs/ANDROID_DISTRIBUTION.md)
