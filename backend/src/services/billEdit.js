@@ -3,6 +3,7 @@
 
 const { intoLineUnit } = require("./units");
 const { roundMoney, formatMoney } = require("./money");
+const { autoFillPrices } = require("./productMatch");
 
 /**
  * applyActions(items, actions, toStored) -> { items, changes }
@@ -72,6 +73,74 @@ function applyActions(items, actions, toStored) {
   };
 }
 
+const NAME_MAX = 80;
+
+function invalid(message) {
+  return Object.assign(new Error(message), { code: "bad_item" });
+}
+
+function numberFrom(value, field, { above }) {
+  const n = typeof value === "number" || (typeof value === "string" && value.trim()) ? Number(value) : NaN;
+  if (!Number.isFinite(n) || (above ? n <= 0 : n < 0)) {
+    throw invalid(`${field} must be a number ${above ? "above" : "of at least"} 0`);
+  }
+  return n;
+}
+
+/**
+ * editLine(line, patch, products) -> the line as the shopkeeper typed it
+ *
+ * `patch` holds only what changed: { name?, quantity?, price?, line_total? }.
+ * `line_total` is the amount for the whole line ("250 gram for ₹12"): the rate is
+ * worked out from it, and the typed amount is kept exactly.
+ */
+function editLine(line, patch, products) {
+  const next = { ...line };
+  if (patch.quantity !== undefined) {
+    next.quantity = Math.round(numberFrom(patch.quantity, "quantity", { above: true }) * 1000) / 1000;
+    if (next.quantity === 0) throw invalid("quantity must be a number above 0");
+  }
+  if (patch.price !== undefined) next.price = numberFrom(patch.price, "price", { above: false });
+
+  if (patch.name !== undefined) {
+    const name = String(patch.name ?? "").replace(/\s+/g, " ").trim();
+    if (!name || [...name].length > NAME_MAX) throw invalid(`name must be 1 to ${NAME_MAX} characters`);
+    if (name !== line.product_name) {
+      // Another name is another product: its stock and cost must not stay those
+      // of the old one. A missing price can come from the catalogue, as for speech.
+      const hasAmount = patch.line_total !== undefined;
+      const found = { product: name, quantity: next.quantity, unit: next.unit ?? null, price: hasAmount ? 0 : next.price };
+      autoFillPrices([found], products);
+      next.product_name = name;
+      next.product_id = found.product_id ?? null;
+      next.purchase_price = found.purchase_price ?? null;
+      next.quantity = found.quantity;
+      next.unit = found.unit;
+      if (!hasAmount) next.price = found.price;
+    }
+  }
+
+  if (patch.line_total !== undefined) {
+    const amount = roundMoney(numberFrom(patch.line_total, "line_total", { above: false }));
+    // Four decimals: enough for ₹10 / 3 to still come to ₹10.
+    next.price = Math.round((amount / next.quantity) * 10000) / 10000;
+    next.line_total = amount;
+  } else {
+    next.line_total = next.price != null ? roundMoney(next.quantity * next.price) : null;
+  }
+  return next;
+}
+
+// Is this still the line the shopkeeper was looking at? Speech may have changed
+// the bill while the form was open.
+function sameLine(line, seen) {
+  return Boolean(line && seen) &&
+    line.product_name === seen.product_name &&
+    line.quantity === seen.quantity &&
+    (line.unit ?? null) === (seen.unit ?? null) &&
+    (line.price ?? null) === (seen.price ?? null);
+}
+
 const money = (n) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100));
 
 /**
@@ -98,4 +167,4 @@ function hasEditCue(text) {
   return typeof text === "string" && EDIT_CUE.test(text);
 }
 
-module.exports = { applyActions, hasEditCue, describeChanges };
+module.exports = { applyActions, editLine, sameLine, hasEditCue, describeChanges };

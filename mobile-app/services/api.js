@@ -116,6 +116,28 @@ export async function sendUtterance(text, transactionId, { utteranceId, knownPho
   return res.data; // { transaction, parsed_items, filled_price_count, missing_price_count, detected_phone, ready_to_send, parse_error? }
 }
 
+// The shopkeeper corrects a line by hand. `seen` is the line as it is on screen:
+// if the bill changed since, the server answers 409 instead of editing another line.
+// patch: only what changed, of { name, quantity, price, line_total }.
+export async function updateBillItem(transactionId, itemIndex, seen, patch) {
+  const res = await api.post("/api/update-item", {
+    transaction_id: transactionId,
+    item_index: itemIndex,
+    seen,
+    ...patch,
+  });
+  return res.data; // { transaction, message }
+}
+
+export async function deleteBillItem(transactionId, itemIndex, seen) {
+  const res = await api.post("/api/delete-item", {
+    transaction_id: transactionId,
+    item_index: itemIndex,
+    seen,
+  });
+  return res.data; // { transaction, message }
+}
+
 // Attach the phone, render the bill and send it in a single request. Three
 // separate calls would leave the sale half-finished if the wifi drops between
 // them — phone saved, bill never sent, and nobody watching the screen.

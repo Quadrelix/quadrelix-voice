@@ -6,7 +6,7 @@ const router = express.Router();
 
 const db = require("../db/db");
 const { parseWithRegex, interpretUtterance } = require("../services/parser");
-const { applyActions, hasEditCue, describeChanges } = require("../services/billEdit");
+const { applyActions, editLine, sameLine, hasEditCue, describeChanges } = require("../services/billEdit");
 const { transcribeAudio } = require("../services/transcribe");
 const { generateBillImage } = require("../services/billImage");
 const { sendBillOnWhatsApp } = require("../services/whatsapp");
@@ -110,6 +110,9 @@ async function ownedTransaction(req, res, transactionId) {
 function sendError(res, err, status = 400) {
   if (err && err.code === "bill_frozen") {
     return res.status(409).json({ error: err.message, code: "bill_frozen" });
+  }
+  if (err && err.code === "items_changed") {
+    return res.status(409).json({ error: err.message, code: "items_changed" });
   }
   if (err && (err.code === "ECONNABORTED" || err.code === "ETIMEDOUT")) {
     return res.status(504).json({ error: "Awaaz service dheemi hai — dobara boliye." });
@@ -422,6 +425,54 @@ router.post("/update-item-price", shopGate, async (req, res) => {
     sendError(res, err);
   }
 });
+
+/**
+ * The shopkeeper corrects one line by hand on the billing screen.
+ * body: { transaction_id, item_index, seen, name?, quantity?, price?, line_total? }
+ *
+ * `seen` is the line as the app showed it. If the bill has moved on since, the
+ * answer is 409 items_changed, so an edit can never land on another line.
+ */
+router.post("/update-item", shopGate, ...textLimits, async (req, res) => {
+  try {
+    const { name, quantity, price, line_total } = req.body || {};
+    const products = await db.listProducts(req.shop.shop_id);
+    const transaction = await changeLine(req, res, (line) => [
+      editLine(line, { name, quantity, price, line_total }, products),
+    ]);
+    if (transaction) res.json({ transaction, message: stockWarning(transaction.items, products) });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+/** Take one line off the bill. body: { transaction_id, item_index, seen } */
+router.post("/delete-item", shopGate, ...textLimits, async (req, res) => {
+  try {
+    const transaction = await changeLine(req, res, () => []);
+    if (transaction) res.json({ transaction, message: "" });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+// Swaps line `item_index` for whatever `change(line)` returns. Answers the request
+// itself and returns null when the bill is not this shop's.
+async function changeLine(req, res, change) {
+  const { transaction_id, item_index, seen } = req.body || {};
+  const owned = await ownedTransaction(req, res, transaction_id);
+  if (!owned) return null;
+  const { items } = owned.transaction;
+  const line = Number.isInteger(item_index) ? items[item_index] : undefined;
+  if (!sameLine(line, seen)) {
+    throw Object.assign(new Error("The bill changed, check it again"), { code: "items_changed" });
+  }
+  return db.replaceItems(
+    transaction_id,
+    items.flatMap((item, i) => (i === item_index ? change(item) : [item])),
+    items
+  );
+}
 
 /**
  * STEP 2 — Owner speaks the contact number, confirms "yes".
