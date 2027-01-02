@@ -12,6 +12,7 @@ import {
   Easing,
   FlatList,
   Image,
+  KeyboardAvoidingView,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -22,10 +23,11 @@ import { useContinuousListening } from '../services/useContinuousListening';
 import { useTapToTalk } from '../services/useTapToTalk';
 import { errorMessage } from '../services/errorMessage';
 import { isVoiceAllowed } from '../services/voiceResponse';
-import { BASE_URL, verifyAndTranscribeAudio, sendUtterance, finalizeBill, sendBill, getTransaction, getVoiceStatus } from '../services/api';
+import { BASE_URL, verifyAndTranscribeAudio, sendUtterance, finalizeBill, sendBill, getTransaction, getVoiceStatus, updateBillItem, deleteBillItem } from '../services/api';
 import { colors, shadow, shadowStrong, money } from '../theme';
 import { Ionicons } from '@expo/vector-icons';
 import { useI18n } from '../services/i18n';
+import BillItemEditor from '../components/BillItemEditor';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 
@@ -69,6 +71,11 @@ export default function HandsFreeScreen() {
   const [unsent, setUnsent] = useState([]);
   const [retrying, setRetrying] = useState(false);
   const unsentRef = useRef([]);
+  // The bill line open for correction: { index, item } as it was when tapped.
+  const [editing, setEditing] = useState(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editError, setEditError] = useState(null);
+  const editingRef = useRef(null);
   const navigation = useNavigation();
 
   const creditRef = useRef(false); // credit survives re-renders without resetting mid-countdown
@@ -99,6 +106,7 @@ export default function HandsFreeScreen() {
   function setStateSafe(s) { appStateRef.current = s; setAppState(s); }
   function setPhoneSafe(p) { phoneRef.current = p; setDetectedPhone(p); }
   function setTxnId(id) { transactionIdRef.current = id; }
+  function setEditingSafe(value) { editingRef.current = value; setEditing(value); setEditError(null); }
   function setUnsentSafe(list) { unsentRef.current = list; setUnsent(list); }
 
   function showBill(transaction) {
@@ -106,6 +114,9 @@ export default function HandsFreeScreen() {
     setTxnId(transaction.transaction_id);
     setItems(transaction.items || []);
     setTotal(transaction.total_amount || 0);
+    // The open line may have been removed by the sentence before it: close the form
+    // rather than leave the screen without its mic.
+    if (editingRef.current && editingRef.current.index >= (transaction.items || []).length) setEditingSafe(null);
   }
 
   // One heard sentence, sent (or re-sent) to the bill. Throws if it did not get
@@ -132,7 +143,9 @@ export default function HandsFreeScreen() {
     } else {
       setPhoneHint(null);
     }
-    if (data.ready_to_send && appStateRef.current === S.LISTENING) {
+    // Never send a bill out from under an open correction; "Make the bill" is
+    // offered once it is closed.
+    if (data.ready_to_send && appStateRef.current === S.LISTENING && !editingRef.current) {
       startCountdown(data.detected_phone ?? phoneRef.current, data.transaction?.transaction_id);
     }
   }
@@ -167,9 +180,36 @@ export default function HandsFreeScreen() {
     } catch { /* the next sentence brings the full bill back */ }
   }
 
+  // ── Correcting a line by hand ────────────────────────────────────────────
+  // `request` gets (transactionId, index, item) and answers { transaction, message }.
+  async function changeItem(request) {
+    const { index, item } = editingRef.current;
+    const txnId = transactionIdRef.current;
+    setSavingEdit(true);
+    setEditError(null);
+    try {
+      const data = await request(txnId, index, item);
+      showBill(data.transaction);
+      setAssistantNote({ text: data.message || '', ask: false });
+      setEditingSafe(null);
+    } catch (e) {
+      if (e?.response?.status === 409) {
+        // Something said meanwhile changed this line: show the bill as it is now.
+        try { showBill((await getTransaction(txnId)).transaction); } catch { /* next change brings it */ }
+        setEditingSafe(null);
+        setAssistantNote({ text: t('handsfree.editStale'), ask: true });
+      } else {
+        setEditError(e?.response ? errorMessage(e) : t('common.serverError'));
+      }
+    } finally {
+      setSavingEdit(false);
+    }
+  }
+
   // ── Segment handler ──────────────────────────────────────────────────────
   const onSegment = useCallback(async (uri) => {
     if ([S.COUNTDOWN, S.SENDING, S.DONE, S.FAILED].includes(appStateRef.current)) return;
+    if (editingRef.current) return; // typing, not billing by voice
     if (unsentRef.current.length) {
       showVoiceHint('unsent');
       return;
@@ -443,6 +483,7 @@ export default function HandsFreeScreen() {
     setDeliveryStatus(null);
     setPhoneHint(null);
     setUnsentSafe([]);
+    setEditingSafe(null);
     setBillUrl(null);
     setSecondsLeft(COUNTDOWN_SEC);
     setStateSafe(S.LISTENING);
@@ -456,6 +497,10 @@ export default function HandsFreeScreen() {
   // ── UI helpers ───────────────────────────────────────────────────────────
   const dotColor = voiceActive ? '#e74c3c' : isListening ? '#27ae60' : '#555';
   const dotLabel = voiceActive ? t('handsfree.dotHearing') : isListening ? t('handsfree.dotListening') : t('handsfree.dotOff');
+  // After a correction the number may already be known with nothing left to say, so
+  // the bill is finished with a tap instead of another sentence.
+  const canMakeBill = !!detectedPhone && !editing && !unsent.length && items.length > 0
+    && items.every((i) => i.price != null);
   const ringSize = countdownAnim.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] });
 
   // ── Done ─────────────────────────────────────────────────────────────────
@@ -527,6 +572,7 @@ export default function HandsFreeScreen() {
 
   // ── Main ─────────────────────────────────────────────────────────────────
   return (
+    <KeyboardAvoidingView style={st.keyboard} behavior="padding">
     <View style={st.container}>
       <View style={st.topRow}>
         <TouchableOpacity style={st.backBtn} onPress={() => navigation.goBack()} accessibilityLabel={t('common.back')}>
@@ -539,94 +585,99 @@ export default function HandsFreeScreen() {
           </Text>
         </TouchableOpacity>
       </View>
-      <Text style={st.subtitle}>
-        {mode === 'tap' ? t('handsfree.subTap') : t('handsfree.subAuto')}
-      </Text>
-
-      {/* Voice Lock state: a badge when the lock is on but the service is
-          down (failing open), and a one-line setup prompt when the shop has
-          never enrolled. Neither blocks anything. */}
-      {!!voiceStatus && voiceStatus.mode !== 'off' && !voiceStatus.service_up && (
-        <TouchableOpacity style={st.lockOffBadge} onPress={() => navigation.navigate('VoiceEnroll')}>
-          <Text style={st.lockOffText}>{t('handsfree.lockOffBadge')}</Text>
-        </TouchableOpacity>
-      )}
-      {!!voiceStatus && !voiceStatus.enrolled && voiceStatus.mode !== 'off' && (
-        <TouchableOpacity style={st.enrollBanner} onPress={() => navigation.navigate('VoiceEnroll')}>
-          <Text style={st.enrollBannerText}>
-            {t('handsfree.enrollBanner')}
+      {/* Hidden while a line is open, so the form still fits above the keyboard. */}
+      {!editing && (
+        <>
+          <Text style={st.subtitle}>
+            {mode === 'tap' ? t('handsfree.subTap') : t('handsfree.subAuto')}
           </Text>
-          <Text style={st.enrollBannerArrow}>→</Text>
-        </TouchableOpacity>
-      )}
 
-      {mode === 'tap' ? (
-        <View style={st.tapWrap}>
-          <TouchableOpacity
-            style={[st.micBtn, tap.recording && st.micBtnRec]}
-            onPress={() => (tap.recording ? tap.stop() : tap.start())}
-          >
-            <Ionicons name={tap.recording ? 'stop' : 'mic'} size={48} color="#fff" />
-          </TouchableOpacity>
-          <Text style={st.tapHint}>
-            {tap.recording ? t('handsfree.tapRecording') : t('handsfree.tapIdle')}
-          </Text>
-          {tap.busy && <ActivityIndicator size="small" color="#2980b9" />}
-          {tap.error && <Text style={st.errorText}>{tap.error}</Text>}
-        </View>
-      ) : (
-        <View style={st.statusRow}>
-          <View style={[st.dot, { backgroundColor: dotColor }]} />
-          <Text style={st.statusText}>{dotLabel}</Text>
-          {busy && <ActivityIndicator size="small" color="#2980b9" style={{ marginLeft: 8 }} />}
-          {queueDepth > 0 && <Text style={st.badge}> +{queueDepth}</Text>}
-        </View>
-      )}
-
-      {listenError && <Text style={st.errorText}>{listenError}</Text>}
-
-      {!!lastHeard && (
-        <Text style={st.lastHeard} numberOfLines={2}>
-          "{lastHeard}"
-        </Text>
-      )}
-      {!!assistantNote.text && (
-        <Text style={[st.assistantNote, assistantNote.ask && st.assistantAsk]} numberOfLines={3}>
-          {assistantNote.text}
-        </Text>
-      )}
-      {!!parseError && (
-        <Text style={st.parseError} numberOfLines={2}>{t('handsfree.parseError', { err: parseError })}</Text>
-      )}
-      {!!phoneHint && (
-        <Text style={st.phoneHint} numberOfLines={2}>
-          {phoneHint}
-        </Text>
-      )}
-      {!!voiceHint && (
-        <Text style={st.voiceHint} numberOfLines={1}>{voiceHint}</Text>
-      )}
-      {!!detectedPhone && (
-        <Text style={st.capturedPhone}>{t('handsfree.sendTo', { phone: detectedPhone })}</Text>
-      )}
-      {unsent.length > 0 && (
-        <View style={st.unsentBox}>
-          <Text style={st.unsentText}>
-            {t('handsfree.unsent', { text: unsent.map((u) => u.text).join(', ') })}
-          </Text>
-          <View style={st.unsentRow}>
-            <TouchableOpacity
-              style={[st.unsentRetry, retrying && { opacity: 0.6 }]}
-              onPress={retryUnsent}
-              disabled={retrying}
-            >
-              <Text style={st.unsentRetryText}>{t('common.retry')}</Text>
+          {/* Voice Lock state: a badge when the lock is on but the service is
+              down (failing open), and a one-line setup prompt when the shop has
+              never enrolled. Neither blocks anything. */}
+          {!!voiceStatus && voiceStatus.mode !== 'off' && !voiceStatus.service_up && (
+            <TouchableOpacity style={st.lockOffBadge} onPress={() => navigation.navigate('VoiceEnroll')}>
+              <Text style={st.lockOffText}>{t('handsfree.lockOffBadge')}</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={st.unsentDiscard} onPress={discardUnsent} disabled={retrying}>
-              <Text style={st.unsentDiscardText}>{t('handsfree.discard')}</Text>
+          )}
+          {!!voiceStatus && !voiceStatus.enrolled && voiceStatus.mode !== 'off' && (
+            <TouchableOpacity style={st.enrollBanner} onPress={() => navigation.navigate('VoiceEnroll')}>
+              <Text style={st.enrollBannerText}>
+                {t('handsfree.enrollBanner')}
+              </Text>
+              <Text style={st.enrollBannerArrow}>→</Text>
             </TouchableOpacity>
-          </View>
-        </View>
+          )}
+
+          {mode === 'tap' ? (
+            <View style={st.tapWrap}>
+              <TouchableOpacity
+                style={[st.micBtn, tap.recording && st.micBtnRec]}
+                onPress={() => (tap.recording ? tap.stop() : tap.start())}
+              >
+                <Ionicons name={tap.recording ? 'stop' : 'mic'} size={48} color="#fff" />
+              </TouchableOpacity>
+              <Text style={st.tapHint}>
+                {tap.recording ? t('handsfree.tapRecording') : t('handsfree.tapIdle')}
+              </Text>
+              {tap.busy && <ActivityIndicator size="small" color="#2980b9" />}
+              {tap.error && <Text style={st.errorText}>{tap.error}</Text>}
+            </View>
+          ) : (
+            <View style={st.statusRow}>
+              <View style={[st.dot, { backgroundColor: dotColor }]} />
+              <Text style={st.statusText}>{dotLabel}</Text>
+              {busy && <ActivityIndicator size="small" color="#2980b9" style={{ marginLeft: 8 }} />}
+              {queueDepth > 0 && <Text style={st.badge}> +{queueDepth}</Text>}
+            </View>
+          )}
+
+          {listenError && <Text style={st.errorText}>{listenError}</Text>}
+
+          {!!lastHeard && (
+            <Text style={st.lastHeard} numberOfLines={2}>
+              "{lastHeard}"
+            </Text>
+          )}
+          {!!assistantNote.text && (
+            <Text style={[st.assistantNote, assistantNote.ask && st.assistantAsk]} numberOfLines={3}>
+              {assistantNote.text}
+            </Text>
+          )}
+          {!!parseError && (
+            <Text style={st.parseError} numberOfLines={2}>{t('handsfree.parseError', { err: parseError })}</Text>
+          )}
+          {!!phoneHint && (
+            <Text style={st.phoneHint} numberOfLines={2}>
+              {phoneHint}
+            </Text>
+          )}
+          {!!voiceHint && (
+            <Text style={st.voiceHint} numberOfLines={1}>{voiceHint}</Text>
+          )}
+          {!!detectedPhone && (
+            <Text style={st.capturedPhone}>{t('handsfree.sendTo', { phone: detectedPhone })}</Text>
+          )}
+          {unsent.length > 0 && (
+            <View style={st.unsentBox}>
+              <Text style={st.unsentText}>
+                {t('handsfree.unsent', { text: unsent.map((u) => u.text).join(', ') })}
+              </Text>
+              <View style={st.unsentRow}>
+                <TouchableOpacity
+                  style={[st.unsentRetry, retrying && { opacity: 0.6 }]}
+                  onPress={retryUnsent}
+                  disabled={retrying}
+                >
+                  <Text style={st.unsentRetryText}>{t('common.retry')}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={st.unsentDiscard} onPress={discardUnsent} disabled={retrying}>
+                  <Text style={st.unsentDiscardText}>{t('handsfree.discard')}</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+        </>
       )}
 
       {/* Items list */}
@@ -634,13 +685,29 @@ export default function HandsFreeScreen() {
         data={items}
         keyExtractor={(_, i) => String(i)}
         style={st.list}
+        keyboardShouldPersistTaps="handled"
+        extraData={[editing, savingEdit, editError]}
         ListEmptyComponent={
           <Text style={st.emptyText}>
             {t('handsfree.empty')}
           </Text>
         }
-        renderItem={({ item }) => (
-          <View style={st.itemRow}>
+        renderItem={({ item, index }) => (editing?.index === index ? (
+          <BillItemEditor
+            item={editing.item}
+            saving={savingEdit}
+            error={editError}
+            onSave={(patch) => changeItem((id, i, seen) => updateBillItem(id, i, seen, patch))}
+            onDelete={() => changeItem(deleteBillItem)}
+            onCancel={() => setEditingSafe(null)}
+          />
+        ) : (
+          <TouchableOpacity
+            style={st.itemRow}
+            onPress={() => setEditingSafe({ index, item })}
+            disabled={tap.recording || !!editing}
+            accessibilityLabel={t('handsfree.editItem', { name: item.product_name })}
+          >
             <View style={st.itemLeft}>
               <Text style={st.itemName}>{item.product_name}</Text>
               <Text style={st.itemQty}>
@@ -650,8 +717,9 @@ export default function HandsFreeScreen() {
             {item.price != null
               ? <Text style={st.itemTotal}>{money(item.line_total)}</Text>
               : <Text style={st.missingPrice}>{t('handsfree.noPrice')}</Text>}
-          </View>
-        )}
+            <Ionicons name="create-outline" size={20} color={colors.sub} style={st.itemEdit} />
+          </TouchableOpacity>
+        ))}
       />
 
       {items.length > 0 && (
@@ -659,6 +727,15 @@ export default function HandsFreeScreen() {
           <Text style={st.totalLabel}>{t('handsfree.total')}</Text>
           <Text style={st.totalAmount}>{money(total)}</Text>
         </View>
+      )}
+
+      {canMakeBill && (
+        <TouchableOpacity
+          style={st.makeBillBtn}
+          onPress={() => startCountdown(phoneRef.current, transactionIdRef.current)}
+        >
+          <Text style={st.makeBillText}>{t('handsfree.makeBill')}</Text>
+        </TouchableOpacity>
       )}
 
       {/* Countdown overlay */}
@@ -694,10 +771,12 @@ export default function HandsFreeScreen() {
         </View>
       )}
     </View>
+    </KeyboardAvoidingView>
   );
 }
 
 const st = StyleSheet.create({
+  keyboard: { flex: 1, backgroundColor: colors.bg },
   container: { flex: 1, backgroundColor: colors.bg, padding: 20, paddingTop: 54 },
   title: { fontSize: 24, fontWeight: '800', color: colors.text, letterSpacing: -0.3, flex: 1, textAlign: 'left', marginLeft: 10 },
   subtitle: { fontSize: 14, color: colors.sub, marginTop: 2, marginBottom: 14, lineHeight: 20 },
@@ -767,6 +846,7 @@ const st = StyleSheet.create({
   itemName: { color: colors.text, fontSize: 16, fontWeight: '600' },
   itemQty: { color: colors.sub, fontSize: 13, marginTop: 2 },
   itemTotal: { color: colors.green, fontSize: 16, fontWeight: '700' },
+  itemEdit: { marginLeft: 10 },
   missingPrice: { color: colors.orange, fontSize: 14 },
 
   totalRow: {
@@ -775,6 +855,12 @@ const st = StyleSheet.create({
   },
   totalLabel: { color: colors.text, fontSize: 18, fontWeight: '700' },
   totalAmount: { color: colors.green, fontSize: 22, fontWeight: '800' },
+
+  makeBillBtn: {
+    minHeight: 52, borderRadius: 14, backgroundColor: colors.primary,
+    alignItems: 'center', justifyContent: 'center', marginBottom: 6,
+  },
+  makeBillText: { color: '#fff', fontSize: 17, fontWeight: '800' },
 
   overlay: {
     ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(15,23,42,0.92)',
